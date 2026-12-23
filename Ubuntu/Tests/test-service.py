@@ -24,7 +24,7 @@ class Policy(dbus.service.Object):
     def CheckAuthorization(self, subject, action, details, flags, cancellation):
         assert subject[0] == "system-bus-name" and subject[1]["name"].startswith(':')
         assert flags == 1 and not details
-        return (action in ('org.legionlinux.toolkit.charge', 'org.legionlinux.toolkit.usb'), False, {})
+        return (action in ('org.legionlinux.toolkit.charge', 'org.legionlinux.toolkit.usb', 'org.legionlinux.toolkit.custom'), False, {})
 
 
 def server(kind, log):
@@ -59,13 +59,15 @@ def test():
             ctrl = dbus.Interface(bus.get_object(service.BUS, service.PATH), service.BUS)
             ctrl.SetCharge('Long_Life')
             ctrl.SetUsb(True)
+            ctrl.SetCustom(True)
+            ctrl.SetCustom(False)
             try:
                 ctrl.SetFnLock(False)
                 raise AssertionError("unauthorized change")
             except dbus.DBusException as e:
                 assert e.get_dbus_name().endswith(".Denied")
-            assert log.read_text().splitlines() == ["charge Long_Life", "usb 1"]
-            print("PASS: private D-Bus helper and policy check, two authorized, one denied")
+            assert log.read_text().splitlines() == ["charge Long_Life", "usb 1", "custom 1", "custom 0"]
+            print("PASS: private D-Bus helper and policy check, four authorized, one denied")
         finally:
             for child in children:
                 child.terminate()

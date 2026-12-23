@@ -23,9 +23,22 @@ sleep 2
 click() { xdotool mousemove --window "$id" "$1" "$2" click 1; sleep 0.35; }
 click 42 155
 click 42 235
+click 42 317
 click 42 670
 click 1165 165
 click 1165 165
+click 1170 555
+popup=$(timeout 2 xdotool search --sync --onlyvisible --name 'Fn . Q' | head -1)
+geometry=$(xdotool getwindowgeometry --shell "$popup")
+for value in X=650 Y=920 WIDTH=300 HEIGHT=64; do
+    grep -qx "$value" <<<"$geometry"
+done
+sleep 1.2
+if xdotool search --onlyvisible --name 'Fn . Q' >/dev/null; then
+    echo 'mode overlay did not dismiss'
+    exit 1
+fi
+echo "PASS: bottom center overlay, original size and automatic dismissal"
 click 42 755
 click 42 82
 sleep 1

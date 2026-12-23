@@ -10,6 +10,7 @@ public sealed partial class MainWindow
     {
         string data = key switch
         {
+            "tune" => "M3 5 H8 M12 5 H21 M8 3 H12 V7 H8 Z M3 12 H14 M18 12 H21 M14 10 H18 V14 H14 Z M3 19 H6 M10 19 H21 M6 17 H10 V21 H6 Z",
             "home" => "M3 10 L12 2 L21 10 V21 H15 V14 H9 V21 H3 Z",
             "battery" => "M2 7 H20 V19 H2 Z M22 11 V15 M5 4 H9 M12 4 H16 M6 12 H11 M8.5 9.5 V14.5 M14 12 H17",
             "rocket" => "M6 14 Q10 3 21 3 Q21 14 10 18 Z M8 10 L4 10 L2 14 H6 M14 16 V20 L10 22 V18 M6 18 L3 21 M15 7 A2 2 0 1 1 14.99 7",

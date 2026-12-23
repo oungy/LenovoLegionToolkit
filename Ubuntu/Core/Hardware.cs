@@ -42,6 +42,19 @@ public static class Mapping
 
 public sealed class Hardware(string root = "/sys")
 {
+    private string? _mains;
+    private string? _profile;
+    private string? FindProfile() => Folders(root + "/class/platform-profile", "platform-profile-*")
+        .FirstOrDefault(p => Text(p, "name") == "lenovo-wmi-gamezone");
+
+    public DeviceState ReadSignals(DeviceState previous)
+    {
+        var power = Text(_profile, "profile");
+        var ac = Flag(_mains, "online");
+        if (power == null || ac == null) return Read();
+        return previous with { Power = power, Ac = ac };
+    }
+
     public static string? Text(string? folder, string name)
     {
         if (folder == null) return null;
@@ -76,22 +89,36 @@ public sealed class Hardware(string root = "/sys")
     public string? Product => Text(root, "class/dmi/id/product_version");
     public string? Bios => Text(root, "class/dmi/id/bios_version");
 
+    public Tuning ReadTuning()
+    {
+        var drivers = Folders(root + "/class/firmware-attributes", "lenovo-wmi-other-*");
+        PowerLimit? Limit(string key)
+        {
+            if (drivers.Length != 1) return null;
+            var path = Path.Combine(drivers[0], "attributes", key);
+            if (!Directory.Exists(path)) return null;
+            return new(Number(path, "current_value"), Number(path, "default_value"),
+                Number(path, "min_value"), Number(path, "max_value"), Number(path, "scalar_increment"));
+        }
+        return new(Limit("ppt_pl1_spl"), Limit("ppt_pl2_sppt"));
+    }
+
     public DeviceState Read()
     {
         var supplies = Folders(root + "/class/power_supply", "*");
         var battery = supplies.FirstOrDefault(p => Path.GetFileName(p).StartsWith("BAT")
             && Text(p, "type") == "Battery");
-        var mains = supplies.FirstOrDefault(p => Text(p, "type") == "Mains");
-        var profile = Folders(root + "/class/platform-profile", "platform-profile-*")
-            .FirstOrDefault(p => Text(p, "name") == "lenovo-wmi-gamezone");
+        _mains = supplies.FirstOrDefault(p => Text(p, "type") == "Mains");
+        _profile = FindProfile();
         var ideapad = Folders(root + "/bus/platform/drivers/ideapad_acpi", "VPC2004:*").FirstOrDefault();
         var modes = Text(battery, "charge_types")?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
         var current = modes.FirstOrDefault(m => m.StartsWith('[') && m.EndsWith(']'))?.Trim('[', ']');
-        return new DeviceState(Flag(mains, "online"), Text(profile, "profile"), current,
+        return new DeviceState(Flag(_mains, "online"), Text(_profile, "profile"), current,
             modes.Select(m => m.Trim('[', ']')).Where(m => m is "Standard" or "Fast" or "Long_Life").ToArray(),
             Number(root, "class/leds/platform::kbd_backlight/brightness"),
             Flag(ideapad, "usb_charging"), Flag(ideapad, "fn_lock"), Number(battery, "capacity"),
             Long(battery, "energy_full"), Long(battery, "energy_full_design"), Long(battery, "energy_now"),
-            Number(battery, "cycle_count"), Long(battery, "power_now"), Text(battery, "status"));
+            Number(battery, "cycle_count"), Long(battery, "power_now"), Text(battery, "status"),
+            Text(_profile, "choices")?.Split(' ').Contains("custom") == true);
     }
 }

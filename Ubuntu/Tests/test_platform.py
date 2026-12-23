@@ -87,5 +87,36 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(self.usb.read_text().strip(), '1')
 
 
+    def test_custom_requires_ac_and_support_and_only_changes_profile(self):
+        device = self.root / 'class/platform-profile/platform-profile-3'
+        device.mkdir(parents=True)
+        mains = self.root / 'class/power_supply/ACAD'
+        mains.mkdir()
+        (mains / 'type').write_text('Mains')
+        (mains / 'online').write_text('0')
+        (device / 'name').write_text('lenovo-wmi-gamezone')
+        (device / 'choices').write_text('balanced custom')
+        profile = device / 'profile'
+        profile.write_text('balanced')
+        with self.assertRaises(ValueError):
+            service.write_value(self.root, 'custom', '1')
+        (mains / 'online').write_text('1')
+        (device / 'choices').write_text('balanced')
+        with self.assertRaises(ValueError):
+            service.write_value(self.root, 'custom', '1')
+        (device / 'choices').write_text('balanced custom')
+        original = {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file() and p != profile}
+        service.write_value(self.root, 'custom', '1')
+        self.assertEqual(profile.read_text().strip(), 'custom')
+        (mains / 'online').write_text('0')
+        service.write_value(self.root, 'custom', '0')
+        self.assertEqual(profile.read_text().strip(), 'balanced')
+        (mains / 'online').write_text('1')
+        self.assertEqual(original, {p: p.read_bytes() for p in self.root.rglob('*') if p.is_file() and p != profile})
+        for key, value in [('custom', 'performance'), ('ppt_pl1_spl', '80'), ('ppt_pl2_sppt', '110')]:
+            with self.assertRaises(ValueError):
+                service.write_value(self.root, key, value)
+
+
 if __name__ == '__main__':
     unittest.main()

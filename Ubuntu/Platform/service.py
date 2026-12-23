@@ -1,4 +1,4 @@
-"""D-Bus activated privileged helper for three switches on the Y7000P IRX9."""
+"""D-Bus activated privileged helper for fixed switches on the Y7000P IRX9."""
 from pathlib import Path
 
 import dbus
@@ -13,6 +13,28 @@ PATH = '/org/legionlinux/Toolkit'
 def write_value(root, name, value):
     if (root / 'class/dmi/id/product_name').read_text().strip() != '83DG':
         raise ValueError('仅支持联想 83DG')
+    if name == 'custom' and value in ('0', '1'):
+        # Only select a Lenovo firmware profile. Never write any power limits.
+        drivers = [d for d in root.glob('class/platform-profile/platform-profile-*')
+                   if (d / 'name').read_text().strip() == 'lenovo-wmi-gamezone']
+        if len(drivers) != 1:
+            raise ValueError('无法唯一识别联想平台驱动')
+        driver = drivers[0]
+        dest = 'custom' if value == '1' else 'balanced'
+        if dest not in (driver / 'choices').read_text().split():
+            raise ValueError('固件未提供该档位')
+        if value == '1' and not any(path.read_text().strip() == 'Mains'
+                                    and (path.parent / 'online').read_text().strip() == '1'
+                                    for path in root.glob('class/power_supply/*/type')):
+            raise ValueError('进入自定义模式需要接通电源')
+        profile = driver / 'profile'
+        current = profile.read_text().strip()
+        if current == dest:
+            return
+        if value == '0' and current != 'custom':
+            raise ValueError('当前已退出自定义模式，请刷新')
+        profile.write_text(dest + '\n', encoding='ascii')
+        return
     if name == 'charge' and value in ('Standard', 'Long_Life', 'Fast'):
         candidates = list(root.glob('class/power_supply/BAT[0-9]*/charge_types'))
     elif name in ('fnlock', 'usb') and value in ('0', '1'):
@@ -67,6 +89,10 @@ class Switches(dbus.service.Object):
     @dbus.service.method(BUS, in_signature='b', out_signature='', sender_keyword='sender')
     def SetUsb(self, value, sender=None):
         self.change(sender, 'usb', '1' if value else '0')
+
+    @dbus.service.method(BUS, in_signature='b', out_signature='', sender_keyword='sender')
+    def SetCustom(self, value, sender=None):
+        self.change(sender, 'custom', '1' if value else '0')
 
 
 if __name__ == '__main__':

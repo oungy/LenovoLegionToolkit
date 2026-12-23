@@ -15,32 +15,38 @@ public sealed class PowerRules
         var initial = _last == null;
         _last = ac;
         if (initial) return;
-        var errors = new List<string>();
-        await Handle(Feature.Power, settings.AutoQuiet, "low-power");
-        await Handle(Feature.Rate, settings.AutoRate, "60");
-        await Handle(Feature.Backlight, settings.AutoLight, "0");
-        if (errors.Count != 0) throw new InvalidOperationException(string.Join(" · ", errors));
+        // These use independent services. A slow modeset must not block the other two.
+        var results = await Task.WhenAll(
+            Handle(Feature.Power, settings.AutoQuiet, "low-power"),
+            Handle(Feature.Rate, settings.AutoRate, "60"),
+            Handle(Feature.Backlight, settings.AutoLight, "0"));
+        foreach (var result in results)
+            if (result.Original != null)
+                _changes[result.Key] = (result.Original, result.Target);
+        var errors = results.Select(r => r.Error).OfType<string>().ToArray();
+        if (errors.Length != 0) throw new InvalidOperationException(string.Join(" · ", errors));
 
-        async Task Handle(Feature key, bool enabled, string target)
+        async Task<(Feature Key, string Target, string? Original, string? Error)> Handle(
+            Feature key, bool enabled, string target)
         {
             var owned = _changes.Remove(key, out var saved);
-            if (!enabled || (ac.Value && !owned)) return;
+            if (!enabled || (ac.Value && !owned)) return default;
             try
             {
                 var current = await read(key);
-                if (current == null) return;
+                if (current == null) return default;
                 if (ac.Value)
                 {
                     if (current == saved.Applied) await apply(key, saved.Original);
-                    return;
+                    return default;
                 }
-                if (current == target) return;
-                if (key == Feature.Power && current is not ("balanced" or "performance")) return;
-                if (key == Feature.Rate && current != "165") return;
+                if (current == target) return default;
+                if (key == Feature.Power && current is not ("balanced" or "performance")) return default;
+                if (key == Feature.Rate && current != "165") return default;
                 await apply(key, target);
-                _changes[key] = (current, target);
+                return (key, target, current, null);
             }
-            catch (Exception ex) { errors.Add(ex.Message); }
+            catch (Exception ex) { return (key, target, null, ex.Message); }
         }
     }
 }

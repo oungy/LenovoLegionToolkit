@@ -177,6 +177,66 @@ public sealed partial class MainWindow
         return page;
     }
 
+    private Control CustomPage()
+    {
+        var page = Section("自定义模式");
+        var button = new Button { Padding = new Thickness(18, 9), MinWidth = 130,
+            HorizontalContentAlignment = HorizontalAlignment.Center };
+        _bindings.Add(() =>
+        {
+            bool active = _state.Power == "custom";
+            button.Content = active ? "回到均衡模式" : "启用自定义模式";
+            button.IsEnabled = _hardware.Model == "83DG" && _state.SupportsCustom &&
+                (active || _state.Ac == true) && _state.Power != null;
+        });
+        button.Click += (_, _) => Request(Feature.Power, _state.Power == "custom" ? "balanced" : "custom");
+        var hero = GridOf("Auto,*,Auto");
+        var gauge = IconFor("power", 34, ColorBrush(Dark ? "#B69BFF" : "#6334E3"));
+        gauge.Margin = new Thickness(0, 0, 20, 0);
+        Place(hero, gauge);
+        var details = Stack(5);
+        details.Children.Add(Live(() => "当前档位  ·  " + Mapping.Label(_state.Power ?? "—"), 20, true));
+        details.Children.Add(Live(() => !_state.SupportsCustom ? "驱动未提供自定义档位" :
+            _state.Power == "custom" ? "正在使用固件保存的自定义参数" :
+            _state.Ac == true ? "已连接电源，可切换到固件保存的自定义档位" : "请接通电源后再启用", 14));
+        Place(hero, details, 1);
+        Place(hero, button, 2);
+        page.Children.Add(Box(hero, 22));
+        var limits = Section("CPU 功耗限制");
+        Border Limit(string name, string code, Func<PowerLimit?> read)
+        {
+            var body = Stack(9);
+            body.Children.Add(Heading(name, code));
+            var value = Live(() => Num(read()?.Current, " W"), 29, true);
+            value.Foreground = Accent;
+            body.Children.Add(value);
+            body.Children.Add(Detail("当前档位的功耗上限"));
+            body.Children.Add(Divider());
+            body.Children.Add(Metric("固件默认值", () => Num(read()?.Default, " W")));
+            body.Children.Add(Metric("自定义范围", () => read() is { Minimum: int min, Maximum: int max }
+                ? $"{min} – {max} W" : "—"));
+            body.Children.Add(Metric("步进", () => Num(read()?.Increment, " W")));
+            return Box(body, 20);
+        }
+        limits.Children.Add(Pair(Limit("持续功耗限制", "PL1", () => _tuning?.Pl1),
+            Limit("短时功耗限制", "PL2", () => _tuning?.Pl2)));
+        page.Children.Add(limits);
+        page.Children.Add(Row("lock", "参数只读", "切换档位由固件应用对应的限制。本工具不会改写功耗、温度或风扇曲线。", Text("")));
+        page.Children.Add(Detail("以上为驱动上报的限制值，实际耗电随负载变化。缺失参数显示为横线。切换自定义档位时系统可能要求身份验证。", 14));
+        return page;
+    }
+
+    private static ComboBox PreferenceChoice(string[] labels, int selected, Action<int> changed)
+    {
+        var combo = new ComboBox { ItemsSource = labels, SelectedIndex = selected, MinWidth = 135,
+            VerticalAlignment = VerticalAlignment.Center, MinHeight = 38 };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (combo.SelectedIndex >= 0) changed(combo.SelectedIndex);
+        };
+        return combo;
+    }
+
     private Control SettingsPage()
     {
         var page = Section("设置");
@@ -194,8 +254,26 @@ public sealed partial class MainWindow
             })));
         page.Children.Add(Row("monitor", "关闭时最小化到托盘", "关闭主窗口后继续运行自动化。托盘不可用时直接退出。",
             Toggle(() => _options.Tray, v => { _options.Tray = v; Save(); })));
-        page.Children.Add(Row("bell", "性能模式通知", "按 Fn + Q 或在系统中切换时显示当前硬件模式。",
-            Toggle(() => _options.Notify, v => { _options.Notify = v; Save(); })));
+        page.Children.Add(Row("bell", "性能模式提示", "按 Fn + Q 或切换性能模式时显示当前档位。",
+            PreferenceChoice(["Fn + Q 浮窗", "系统通知", "关闭"], _options.ModeOverlay ? 0 : _options.Notify ? 1 : 2,
+                index =>
+                {
+                    _options.ModeOverlay = index == 0;
+                    _options.Notify = index == 1;
+                    if (!_options.ModeOverlay) _popup?.Dismiss();
+                    Save();
+                })));
+        int[] durations = [500, 1000, 2500];
+        var preview = new Button { Content = "预览", VerticalAlignment = VerticalAlignment.Center, MinHeight = 38 };
+        preview.Click += (_, _) => ShowMode(_state.Power ?? "balanced");
+        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+        controls.Children.Add(PreferenceChoice(
+            ["左上角", "顶部居中", "右上角", "左侧居中", "正中间", "右侧居中", "左下角", "底部居中", "右下角"],
+            ModePopup.Position(_options), i => { _options.PopupPosition = i; Save(); }));
+        controls.Children.Add(PreferenceChoice(["短 · 0.5 秒", "标准 · 1 秒", "长 · 2.5 秒"],
+            Array.IndexOf(durations, ModePopup.Duration(_options)), i => { _options.PopupMilliseconds = durations[i]; Save(); }));
+        controls.Children.Add(preview);
+        page.Children.Add(Row("monitor", "浮窗位置与时长", "预览当前档位，不会切换性能模式。", controls));
         var quit = new Button { Content = "退出应用", Padding = new Thickness(18, 9) };
         quit.Click += (_, _) => ExitRequested?.Invoke();
         page.Children.Add(Row("power", "停止后台运行", "退出后将停止监控和自动化，保留当前硬件设置。", quit));
@@ -207,7 +285,7 @@ public sealed partial class MainWindow
         var page = Section("关于");
         var info = Stack();
         info.Children.Add(Text("Lenovo Legion Toolkit", 23, true));
-        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.1.2  ·  GPLv3", 15));
+        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.2.0  ·  GPLv3", 15));
         info.Children.Add(Divider());
         info.Children.Add(Metric("机型", () => $"{_hardware.Product}  ({_hardware.Model})"));
         info.Children.Add(Metric("BIOS", () => _hardware.Bios ?? "—"));
@@ -217,7 +295,7 @@ public sealed partial class MainWindow
         info.Children.Add(Metric("硬件控制服务", () =>
             File.Exists("/usr/share/dbus-1/system-services/org.legionlinux.Toolkit.service") ? "已安装，按需启动" : "未安装"));
         page.Children.Add(Box(info, 22));
-        page.Children.Add(Detail("本版本面向 Y7000P IRX9。风扇由固件管理，显卡与功耗参数仅供查看。充电、Fn 锁定和 USB 供电需要安装 deb 包中的授权服务。", 14));
+        page.Children.Add(Detail("本版本面向 Y7000P IRX9。风扇由固件管理，显卡与功耗参数仅供查看。自定义档位、充电、Fn 锁定和 USB 供电需要安装 deb 包中的授权服务。", 14));
         page.Children.Add(Detail("基于 LenovoLegionToolkit-Team / LenovoLegionToolkit 开发。该社区项目与联想公司无隶属关系。"));
         return page;
     }

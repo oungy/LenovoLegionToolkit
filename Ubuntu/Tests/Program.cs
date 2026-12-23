@@ -36,6 +36,26 @@ await Test("LLT Simplified Chinese labels", () =>
 });
 
 var dir = Directory.CreateTempSubdirectory("llt-tests-");
+await Test("original mode overlay duration, palette and scaled work area placement", () =>
+{
+    var options = new Options();
+    Equal(true, options.ModeOverlay);
+    Equal(1000, ModePopup.Duration(options));
+    Equal((1450, 2016), ModePopup.Origin(options, 0, 16, 3500, 2160, 2));
+    options.PopupPosition = 4;
+    options.PopupMilliseconds = 2500;
+    Equal((750, 408), ModePopup.Origin(options, 100, 40, 1600, 800, 1));
+    Equal(2500, ModePopup.Duration(options));
+    options.PopupPosition = -1;
+    options.PopupMilliseconds = 50;
+    Equal((650, 920), ModePopup.Origin(options, 0, 0, 1600, 1000, 1));
+    Equal(1000, ModePopup.Duration(options));
+    Equal("#357BF2", ModePopup.Color("low-power", true));
+    Equal("#D43333", ModePopup.Color("performance", false));
+    Equal("#6334E3", ModePopup.Color("custom", true));
+    Equal("#FFFFFF", ModePopup.Color("balanced", true));
+    return Task.CompletedTask;
+});
 void Put(string name, string value)
 {
     var path = Path.Combine(dir.FullName, name);
@@ -76,6 +96,29 @@ try
     Put("class/power_supply/BAT3/energy_full_design", "80000000");
     Put("class/leds/platform::kbd_backlight/brightness", "2");
     Put("bus/platform/drivers/ideapad_acpi/VPC2004:00/usb_charging", "1");
+    await Test("background sync touches only the profile and mains state", () =>
+    {
+        var initial = hardware.Read();
+        Put("class/platform-profile/platform-profile-7/profile", "low-power");
+        Put("class/power_supply/AC/online", "0");
+        Put("class/power_supply/BAT3/charge_types", "Fast Standard [Long_Life]");
+        Equal(initial with { Power = "low-power", Ac = false }, hardware.ReadSignals(initial));
+        Put("class/platform-profile/platform-profile-7/profile", "balanced");
+        Put("class/power_supply/AC/online", "1");
+        Put("class/power_supply/BAT3/charge_types", "Fast [Standard] Long_Life");
+        return Task.CompletedTask;
+    });
+    await Test("no dashboard polling in tray or minimized and fail over if udev stops", () =>
+    {
+        Equal(false, Monitoring.Dashboard(false, false, 0));
+        Equal(false, Monitoring.Dashboard(true, true, 0));
+        Equal(false, Monitoring.Dashboard(true, false, 1));
+        Equal(true, Monitoring.Dashboard(true, false, 0));
+        Equal(90, Monitoring.Interval(false, true, false));
+        Equal(2, Monitoring.Interval(false, false, false));
+        Equal(2, Monitoring.Interval(true, true, true));
+        return Task.CompletedTask;
+    });
     await Test("discover by provider name, not device number", () =>
     {
         var state = hardware.Read();
@@ -83,6 +126,21 @@ try
         Equal(true, state.Ac);
         Equal(2, state.Backlight);
         Equal(true, state.Usb);
+        return Task.CompletedTask;
+    });
+    await Test("custom support and limits read from the actual provider", () =>
+    {
+        Equal(false, hardware.Read().SupportsCustom);
+        Put("class/platform-profile/platform-profile-7/choices", "balanced custom");
+        var path = "class/firmware-attributes/lenovo-wmi-other-3/attributes/ppt_pl1_spl/";
+        Put(path + "current_value", "60");
+        Put(path + "min_value", "50");
+        Put(path + "max_value", "115");
+        Equal(true, hardware.Read().SupportsCustom);
+        var tuning = hardware.ReadTuning();
+        Equal(60, tuning.Pl1?.Current);
+        Equal(115, tuning.Pl1?.Maximum);
+        Equal<PowerLimit?>(null, tuning.Pl2);
         return Task.CompletedTask;
     });
     await Test("bracketed charge mode, transitions and health", () =>
@@ -156,6 +214,37 @@ await Test("no reapply after a failed or disabled action", async () =>
 });
 var active = new DeviceState(true, "balanced", "Standard", ["Standard","Long_Life"],
     1, true, false, 70, null, null, null, null, null, null);
+await Test("blocked profile switch cannot delay refresh rate or keyboard on a power event", async () =>
+{
+    var rules = new PowerRules();
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var started = new HashSet<Feature>();
+    Task<string?> Original(Feature k) => Task.FromResult<string?>(k switch {
+        Feature.Power => "balanced", Feature.Rate => "165", _ => "1"
+    });
+    Task Apply(Feature k, string v)
+    {
+        started.Add(k);
+        return k == Feature.Power ? release.Task : Task.CompletedTask;
+    }
+    await rules.Observe(true, settings, Original, Apply);
+    var change = rules.Observe(false, settings, Original, Apply);
+    var count = started.Count;
+    release.SetResult();
+    await change;
+    Equal(3, count);
+});
+await Test("checking panel before and after a switch needs no unrelated hardware queries", async () =>
+{
+    int screens = 0, reads = 0;
+    var p = new Panel("165", ["60","165"], 2560, 1600, false);
+    var rate = new LinuxFeature(Feature.Rate, () => { reads++; return active; },
+        args => { p = p with { Rate = args[^1] }; return Task.FromResult(""); },
+        () => { screens++; return Task.FromResult<Panel?>(p); });
+    await rate.SetStateAsync(new("60"));
+    Equal(0, reads);
+    Equal(2, screens);
+});
 var requests = new List<string[]>();
 var panel = new Panel("165", ["60","165"], 2560, 1600, false, 65, 1, 100);
 Task<Panel?> PanelState() => Task.FromResult<Panel?>(panel);
@@ -180,6 +269,28 @@ await Test("unavailable charge and brightness blocked before dispatch", async ()
     await Denied(() => For(Feature.Charge).SetStateAsync(new("Fast")));
     await Denied(() => For(Feature.Brightness).SetStateAsync(new("101")));
     Equal(0, requests.Count);
+});
+await Test("custom requires support, mains and a boolean helper call", async () =>
+{
+    var local = active;
+    var names = new List<string>();
+    var profile = new LinuxFeature(Feature.Power, () => local, args =>
+    {
+        names.Add(string.Join(" ", args.TakeLast(3)));
+        if (args.Contains("SetCustom")) local = local with { Power = args[^1] == "true" ? "custom" : "balanced" };
+        return Task.FromResult("");
+    }, PanelState);
+    await Denied(() => profile.SetStateAsync(new("custom")));
+    local = local with { Ac = false, SupportsCustom = true };
+    await Denied(() => profile.SetStateAsync(new("custom")));
+    Equal(0, names.Count);
+    local = local with { Ac = true };
+    await profile.SetStateAsync(new("custom"));
+    Equal("SetCustom b true", names.Single());
+    local = local with { Ac = false };
+    await profile.SetStateAsync(new("balanced"));
+    Equal("SetCustom b false", names.Last());
+    Equal("balanced", local.Power);
 });
 await Test("writes use typed helper, skip unchanged and verify firmware response", async () =>
 {

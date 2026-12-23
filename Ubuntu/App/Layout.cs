@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         var layout = GridOf("92,*", "44,*");
         var title = GridOf("Auto,*,Auto,46,46,46");
         Grid.SetColumnSpan(title, 2);
-        var caption = Text("Lenovo Legion Toolkit   0.1.2", 14);
+        var caption = Text("Lenovo Legion Toolkit   0.2.0", 14);
         caption.Margin = new Thickness(16, 0);
         Place(title, caption);
         var drag = new Border { Background = Brushes.Transparent };
@@ -102,7 +102,7 @@ public sealed partial class MainWindow
         WindowButton(4, "max", "最大化 / 还原", ToggleMaximized);
         WindowButton(5, "close", "关闭", Close);
         Place(layout, title);
-        var nav = GridOf("*", "78,78,78,*,78,78");
+        var nav = GridOf("*", "78,78,78,78,*,78,78");
         nav.Margin = new Thickness(10, 1, 10, 12);
         Place(layout, nav, 0, 1);
         var panel = GridOf("*", "*,36");
@@ -145,7 +145,7 @@ public sealed partial class MainWindow
                 Background = Accent, Width = 4, Height = 30, CornerRadius = new CornerRadius(2),
                 HorizontalAlignment = HorizontalAlignment.Left
             });
-            var button = Flat(group, () => { _page = index; Build(); _ = Poll(true); });
+            var button = Flat(group, () => { _page = index; Build(); UpdateActivity(); _ = Poll(true); });
             button.Margin = new Thickness(0, 1);
             if (active) button.Background = CanvasColor;
             Place(nav, button, 0, row);
@@ -153,14 +153,15 @@ public sealed partial class MainWindow
         Nav(0, 0, "home", "主页");
         Nav(1, 1, "battery", "电池");
         Nav(2, 2, "rocket", "自动化");
-        Nav(3, 4, "settings", "设置");
-        Nav(4, 5, "info", "关于");
+        Nav(5, 3, "tune", "自定义");
+        Nav(3, 5, "settings", "设置");
+        Nav(4, 6, "info", "关于");
 
         _bindings.Clear();
         var content = _page switch
         {
             1 => BatteryPage(), 2 => ActionsPage(), 3 => SettingsPage(),
-            4 => AboutPage(), _ => Dashboard()
+            4 => AboutPage(), 5 => CustomPage(), _ => Dashboard()
         };
         content.Margin = new Thickness(24, 20, 24, 8);
         _body.Child = new ScrollViewer { Content = content };
@@ -218,7 +219,7 @@ public sealed partial class MainWindow
             var current = LinuxFeature.Current(key, _state, _panel);
             string[] values = key switch
             {
-                Feature.Power => _state.Ac == true ? ["low-power", "balanced", "performance"] : ["low-power", "balanced"],
+                Feature.Power => _state.PowerModes,
                 Feature.Charge => _state.Modes,
                 Feature.Rate => _panel?.Rates ?? [],
                 Feature.Backlight => ["0", "1", "2"],

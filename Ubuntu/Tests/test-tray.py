@@ -36,6 +36,9 @@ def check(executable):
                 _, layout = menu.GetLayout(dbus.Int32(0), dbus.Int32(-1), dbus.Array([], signature='s'))
                 quit_id = next(row[0] for row in layout[2] if row[1].get('label') == '退出')
                 time.sleep(.75)  # Allow input method and other desktop subscriptions to connect.
+                libraries = Path(f'/proc/{app.pid}/maps').read_text()
+                assert 'libnvidia-ml.so' not in libraries, 'tray started NVML'
+                assert 'libGLX_nvidia.so' not in libraries, 'tray created an NVIDIA GLX context'
                 menu.Event(quit_id, 'clicked', dbus.Int32(0, variant_level=1), dbus.UInt32(0),
                            ignore_reply=True)
                 _, errors = app.communicate(timeout=6)

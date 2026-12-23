@@ -16,6 +16,7 @@ public sealed class Telemetry : IDisposable
         .Split(':').Last().Replace("(R)", "").Replace("(TM)", "").Replace("Intel Core ", "").Trim() ?? "CPU";
 
     public static string? GpuName => Folders("/proc/driver/nvidia/gpus", "*")
+        .Where(p => Text("/sys/bus/pci/devices/" + Path.GetFileName(p), "power/runtime_status") == "active")
         .Select(p => Text(p, "information")?.Split('\n').FirstOrDefault(s => s.StartsWith("Model:"))?
             .Split(':').Last().Trim().Replace("NVIDIA ", "").Replace(" Laptop GPU", ""))
         .FirstOrDefault();
@@ -46,7 +47,11 @@ public sealed class Telemetry : IDisposable
             hw["nvme"].Select(p => Number(p, "temp1_input") / 1000d).ToArray(), _nvidia.Read());
     }
 
-    public void Dispose() => _nvidia.Dispose();
+    public void Dispose()
+    {
+        _last = null;
+        _nvidia.Dispose();
+    }
 }
 
 // NVML is optional. Never invoke nvidia-smi on a timer or query a suspended GPU.
@@ -71,7 +76,11 @@ internal sealed class Nvml : IDisposable
     private bool _initialized;
     public Graphics? Read()
     {
-        if (_pci == null || Text("/sys/bus/pci/devices/" + _pci, "power/runtime_status") == "suspended") return null;
+        if (_pci == null || Text("/sys/bus/pci/devices/" + _pci, "power/runtime_status") != "active")
+        {
+            Dispose();
+            return null;
+        }
         try
         {
             if (!_initialized && nvmlInit_v2() != 0) return null;

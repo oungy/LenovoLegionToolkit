@@ -14,12 +14,19 @@ public sealed partial class MainWindow : Window
     private readonly Telemetry _telemetry = new();
     private readonly PowerRules _rules = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly DeviceEvents _events;
     private readonly List<Action> _bindings = [];
     private readonly Options _options;
     private readonly string _cpu = Telemetry.CpuName;
-    private readonly string? _gpu = Telemetry.GpuName;
+    private string? _gpu;
+    private bool _pending, _force, _built;
+    private int _eventPosted;
+    private bool Shown => IsVisible && WindowState != WindowState.Minimized;
+    private bool DashboardActive => Monitoring.Dashboard(IsVisible, WindowState == WindowState.Minimized, _page);
     private DeviceState _state;
     private Panel? _panel;
+    private ModeWindow? _popup;
+    private Tuning? _tuning;
     private Vitals? _data;
     private DateTime _screenRead, _trayRead, _messageUntil;
     private bool _busy, _polling, _sync;
@@ -33,7 +40,7 @@ public sealed partial class MainWindow : Window
     public bool Quitting { get; set; }
     public bool HasTray { get; private set; }
 
-    public MainWindow()
+    public MainWindow(bool startHidden = false)
     {
         _options = _preferences.Load();
         _state = _hardware.Read();
@@ -47,7 +54,7 @@ public sealed partial class MainWindow : Window
         SystemDecorations = SystemDecorations.BorderOnly;
         FontFamily = new FontFamily("Ubuntu, Noto Sans CJK SC, sans-serif");
         FontSize = 14;
-        Build();
+        if (!startHidden) Prepare();
         Closing += (_, e) =>
         {
             if (Quitting) return;
@@ -55,16 +62,58 @@ public sealed partial class MainWindow : Window
             if (_options.Tray && HasTray) Hide();
             else Dispatcher.UIThread.Post(() => ExitRequested?.Invoke());
         };
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty || args.Property == WindowStateProperty)
+            {
+                UpdateActivity();
+                if (Shown) _ = Poll(true);
+            }
+        };
         Opened += (_, _) => _ = Poll(true);
         Activated += (_, _) => _ = Poll(true);
         _timer.Tick += (_, _) => _ = Poll(false);
+        _events = new DeviceEvents(() =>
+        {
+            if (Interlocked.Exchange(ref _eventPosted, 1) != 0) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                Interlocked.Exchange(ref _eventPosted, 0);
+                if (Quitting) return;
+                UpdateActivity();
+                _ = Poll(false);
+            });
+        });
+        UpdateActivity();
         _timer.Start();
         _ = Poll(true);
     }
 
+    public void Prepare()
+    {
+        if (_built) return;
+        _gpu = Telemetry.GpuName;
+        Build();
+        _built = true;
+    }
+
+    private void UpdateActivity()
+    {
+        if (!DashboardActive)
+        {
+            _data = null;
+            _telemetry.Dispose();
+        }
+        var interval = Monitoring.Interval(Shown, _events.Available, DashboardActive);
+        if (_timer.Interval.TotalSeconds != interval) _timer.Interval = TimeSpan.FromSeconds(interval);
+    }
+
     public void Stop()
     {
+        Quitting = true;
         _timer.Stop();
+        _events.Dispose();
+        _popup?.Dismiss();
         _telemetry.Dispose();
     }
 
@@ -95,8 +144,13 @@ public sealed partial class MainWindow : Window
     private async Task Apply(Feature key, string value)
     {
         if (_hardware.Model != "83DG") throw new InvalidOperationException("当前版本仅支持拯救者 83DG");
-        await Controller(key).SetStateAsync(new Choice(value));
-        if (key is Feature.Rate or Feature.Brightness) _panel = await DesktopBus.Screen();
+        var controller = Controller(key);
+        await controller.SetStateAsync(new Choice(value));
+        if (controller.LastPanel != null)
+        {
+            _panel = controller.LastPanel;
+            _screenRead = DateTime.UtcNow;
+        }
     }
 
     public async void Request(Feature key, string value)
@@ -104,7 +158,7 @@ public sealed partial class MainWindow : Window
         if (_sync || _busy || Quitting) return;
         if (LinuxFeature.Current(key, _state, _panel) == value) return;
         _busy = true;
-        _body.IsEnabled = false;
+        if (_built) _body.IsEnabled = false;
         try
         {
             var oldBrightness = _panel?.Brightness;
@@ -120,8 +174,8 @@ public sealed partial class MainWindow : Window
         finally
         {
             _busy = false;
-            _body.IsEnabled = true;
-            await Poll(true);
+            if (_built) _body.IsEnabled = true;
+            await Poll(false);
             Refresh();
         }
     }
@@ -138,45 +192,87 @@ public sealed partial class MainWindow : Window
         catch (Exception) { HasTray = false; }
     }
 
+    private void ShowMode(string mode)
+    {
+        if (Quitting) return;
+        (_popup ??= new ModeWindow()).Present(mode, _options);
+    }
+
+    private void UpdateState(DeviceState next)
+    {
+        if (_state.Power != next.Power && next.Power is string mode)
+        {
+            ProfileChanged?.Invoke(Mapping.Label(mode));
+            if (_options.ModeOverlay) ShowMode(mode);
+            else if (_options.Notify) _ = Notify(Mapping.Label(mode));
+        }
+        _state = next;
+    }
+
     private async Task Poll(bool force)
     {
-        if (_polling || _busy || Quitting) return;
+        if (Quitting) return;
+        _force |= force;
+        if (_polling || _busy)
+        {
+            _pending = true;
+            return;
+        }
         _polling = true;
+        force = _force;
+        _pending = _force = false;
         try
         {
             var old = _state;
-            _state = _hardware.Read();
-            if (old.Power != _state.Power && _state.Power != null && _options.Notify)
-                _ = Notify(Mapping.Label(_state.Power));
-            if (_state.Power != null) ProfileChanged?.Invoke(Mapping.Label(_state.Power));
-            if (IsVisible && _page <= 1) _data = _telemetry.Read();
-            if (IsVisible && _page == 0) _panel = _hardware.WithActualBrightness(_panel);
-            if (!IsVisible && _data != null) { _data = null; _telemetry.Dispose(); }
-            Refresh();
-            if (force || (DateTime.UtcNow - _trayRead).TotalSeconds > 60) await UpdateTray();
-            if (_busy) return;
-            if (IsVisible && _page == 0 && (force || (DateTime.UtcNow - _screenRead).TotalSeconds > 15))
-            {
-                _screenRead = DateTime.UtcNow;
-                try { _panel = await DesktopBus.Screen(); }
-                catch (Exception) { _panel = null; }
-            }
-            if (_busy) return;
+            UpdateState(Shown ? _hardware.Read() : _hardware.ReadSignals(old));
+            var ac = _state.Ac;
             _busy = true;
             try
             {
-                await _rules.Observe(_state.Ac, _options, Current, Apply);
-                if (old.Ac != _state.Ac) _state = _hardware.Read();
+                await _rules.Observe(ac, _options, Current, Apply);
             }
-            finally { _busy = false; }
+            finally
+            {
+                _busy = false;
+                if (old.Ac != ac)
+                {
+                    UpdateState(Shown ? _hardware.Read() : _hardware.ReadSignals(_state));
+                    if (_state.Ac != ac) _pending = true;
+                }
+            }
+            if (Quitting) return;
+            if (Shown && _page == 5 && (force || _tuning == null || old.Power != _state.Power))
+                _tuning = _hardware.ReadTuning();
+            if (DashboardActive)
+            {
+                _data = _telemetry.Read();
+                _panel = _hardware.WithActualBrightness(_panel);
+            }
             Refresh();
+            if (force || Shown && (DateTime.UtcNow - _trayRead).TotalSeconds > 60) await UpdateTray();
+            if (_busy || Quitting || _pending) return;
+            if (DashboardActive && (force || (DateTime.UtcNow - _screenRead).TotalSeconds > 30))
+            {
+                var started = _screenRead = DateTime.UtcNow;
+                Panel? screen;
+                try { screen = await DesktopBus.Screen(); }
+                catch (Exception) { screen = null; }
+                if (!_busy && _screenRead == started) _panel = screen;
+                Refresh();
+            }
         }
         catch (Exception e) { Notice(e.Message, true); }
-        finally { _polling = false; }
+        finally
+        {
+            _polling = false;
+            if (_pending && !_busy && !Quitting)
+                Dispatcher.UIThread.Post(() => _ = Poll(false));
+        }
     }
 
     private void Refresh()
     {
+        if (!Shown || Quitting || _status == null) return;
         _sync = true;
         try
         {

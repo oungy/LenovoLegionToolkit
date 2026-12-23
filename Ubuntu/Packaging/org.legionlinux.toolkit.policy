@@ -36,4 +36,15 @@
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
   </action>
+  <action id="org.legionlinux.toolkit.custom">
+    <description>Select the Lenovo custom or balanced profile</description>
+    <description xml:lang="zh_CN">切换联想自定义与均衡模式</description>
+    <message>Authenticate to switch the Lenovo firmware profile.</message>
+    <message xml:lang="zh_CN">切换联想固件档位需要身份验证。不会修改功耗参数。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

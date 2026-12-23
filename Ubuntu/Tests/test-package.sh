@@ -23,7 +23,7 @@ import configparser
 import shlex
 policy = ET.parse('usr/share/polkit-1/actions/org.legionlinux.toolkit.policy')
 actions = policy.findall('action')
-assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock')}
+assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock', 'custom')}
 for a in actions:
     assert a.findtext('defaults/allow_inactive') == 'no'
     assert a.findtext('defaults/allow_active') in ('auth_admin_keep', 'auth_admin')

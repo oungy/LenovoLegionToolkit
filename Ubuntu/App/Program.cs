@@ -20,7 +20,8 @@ internal static class Program
             try { panel = DesktopBus.Screen().GetAwaiter().GetResult(); }
             catch (Exception e) { Console.Error.WriteLine(e.Message); }
             var sensors = telemetry.Read();
-            Console.WriteLine(JsonSerializer.Serialize(new { h.Model, h.Product, h.Bios, state, panel, sensors },
+            Console.WriteLine(JsonSerializer.Serialize(new { h.Model, h.Product, h.Bios, state, panel, sensors,
+                tuning = h.ReadTuning() },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
             return 0;
         }
@@ -48,7 +49,12 @@ internal static class Program
         return AppBuilder.Configure<App>().UseX11().UseSkia()
             // This dashboard has no text inputs. Avoid opening an IBus session whose
             // disconnect callbacks can outlive the X11 dispatcher on GNOME.
-            .With(new X11PlatformOptions { EnableIme = false })
+            .With(new X11PlatformOptions
+            {
+                EnableIme = false,
+                // A hidden GLX context can pin the laptop GPU even after closing NVML.
+                RenderingMode = [X11RenderingMode.Software]
+            })
             .StartWithClassicDesktopLifetime(args);
     }
 }

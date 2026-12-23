@@ -25,7 +25,8 @@ public sealed class App : Application
     {
         var life = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
         life.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        var window = new MainWindow();
+        var startHidden = life.Args?.Contains("--minimized") == true;
+        var window = new MainWindow(startHidden);
         var tray = new TrayIcon { Icon = window.Icon, ToolTipText = "Lenovo Legion Toolkit", IsVisible = true };
         var menu = new NativeMenu();
         void Item(string title, Action action)
@@ -36,6 +37,8 @@ public sealed class App : Application
         }
         void Show()
         {
+            if (window.Quitting) return;
+            window.Prepare();
             window.Show();
             if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
             window.Activate();
@@ -60,7 +63,7 @@ public sealed class App : Application
         var cancel = new CancellationTokenSource();
         life.Exit += (_, _) => { cancel.Cancel(); window.Stop(); };
         _ = Listen(Show, cancel.Token);
-        if (life.Args?.Contains("--minimized") != true) life.MainWindow = window;
+        if (!startHidden) life.MainWindow = window;
         else _ = ShowIfTrayMissing(window, Show);
         base.OnFrameworkInitializationCompleted();
     }

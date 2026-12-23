@@ -52,21 +52,32 @@ public sealed class LinuxFeature(Feature key, Func<DeviceState> read, Func<strin
     const string Helper = "org.legionlinux.Toolkit";
     const string UPower = "org.freedesktop.UPower";
 
+    public Panel? LastPanel { get; private set; }
+
+    private async Task<(DeviceState? State, Panel? Screen)> Snapshot()
+    {
+        if (key is not (Feature.Rate or Feature.Brightness)) return (read(), null);
+        LastPanel = await display();
+        return (null, LastPanel);
+    }
 
     public async Task<bool> IsSupportedAsync() => (await GetAllStatesAsync()).Length > 0;
     public async Task<Choice[]> GetAllStatesAsync()
     {
-        var state = read();
-        var screen = key is Feature.Rate or Feature.Brightness ? await display() : null;
+        var snapshot = await Snapshot();
+        return Choices(snapshot.State, snapshot.Screen);
+    }
+
+    private Choice[] Choices(DeviceState? state, Panel? screen)
+    {
         string[] modes = key switch
         {
-            Feature.Power when state.Power != null => state.Ac == true
-                ? ["low-power", "balanced", "performance"] : ["low-power", "balanced"],
-            Feature.Charge when state.Charge != null => state.Modes,
-            Feature.Backlight when state.Backlight != null => ["0", "1", "2"],
+            Feature.Power when state?.Power != null => state.PowerModes,
+            Feature.Charge when state?.Charge != null => state.Modes,
+            Feature.Backlight when state?.Backlight != null => ["0", "1", "2"],
             Feature.Rate when screen != null => screen.Rates,
-            Feature.Usb when state.Usb != null => ["0", "1"],
-            Feature.FnLock when state.FnLock != null => ["0", "1"],
+            Feature.Usb when state?.Usb != null => ["0", "1"],
+            Feature.FnLock when state?.FnLock != null => ["0", "1"],
             Feature.Brightness when screen is { Minimum: int min, Maximum: int max }
                 && max >= min && max - min <= 1000 =>
                 Enumerable.Range(min, max - min + 1).Select(i => i.ToString()).ToArray(),
@@ -75,30 +86,40 @@ public sealed class LinuxFeature(Feature key, Func<DeviceState> read, Func<strin
         return modes.Select(m => new Choice(m)).ToArray();
     }
 
-    public static string? Current(Feature feature, DeviceState state, Panel? screen) => feature switch
+    public static string? Current(Feature feature, DeviceState? state, Panel? screen) => feature switch
     {
-        Feature.Power => state.Power,
-        Feature.Charge => state.Charge,
-        Feature.Backlight => state.Backlight?.ToString(),
-        Feature.Usb => state.Usb.HasValue ? state.Usb.Value ? "1" : "0" : null,
-        Feature.FnLock => state.FnLock.HasValue ? state.FnLock.Value ? "1" : "0" : null,
+        Feature.Power => state?.Power,
+        Feature.Charge => state?.Charge,
+        Feature.Backlight => state?.Backlight?.ToString(),
+        Feature.Usb => state?.Usb is bool usb ? usb ? "1" : "0" : null,
+        Feature.FnLock => state?.FnLock is bool fn ? fn ? "1" : "0" : null,
         Feature.Rate => screen?.Rate,
         Feature.Brightness => screen?.Brightness?.ToString(),
         _ => null
     };
 
-    public async Task<Choice> GetStateAsync() => new(Current(key, read(),
-        key is Feature.Rate or Feature.Brightness ? await display() : null) ?? "");
+    public async Task<Choice> GetStateAsync()
+    {
+        var snapshot = await Snapshot();
+        return new(Current(key, snapshot.State, snapshot.Screen) ?? "");
+    }
 
     public async Task SetStateAsync(Choice state)
     {
-        if (!(await GetAllStatesAsync()).Contains(state))
+        var initial = await Snapshot();
+        if (!Choices(initial.State, initial.Screen).Contains(state))
             throw new InvalidOperationException("当前供电或设备状态不支持这个选项");
-        if (await GetStateAsync() == state) return;
+        if (Current(key, initial.State, initial.Screen) == state.Value) return;
         var value = state.Value;
         switch (key)
         {
             case Feature.Power:
+                if (value == "custom" || initial.State?.Power == "custom")
+                {
+                    await execute(["/usr/bin/busctl", "--system", "--timeout=75s", "call", Helper,
+                        "/org/legionlinux/Toolkit", Helper, "SetCustom", "b", value == "custom" ? "true" : "false"]);
+                    if (value is "custom" or "balanced") break;
+                }
                 await execute(["/usr/bin/powerprofilesctl", "set", Mapping.Profile(value, read().Ac)]);
                 break;
             case Feature.Rate:
@@ -127,7 +148,7 @@ public sealed class LinuxFeature(Feature key, Func<DeviceState> read, Func<strin
         var observed = new Choice("");
         for (int i = 0; i < 4; i++)
         {
-            await Task.Delay(120 * (i + 1));
+            await Task.Delay(40 << i);
             observed = await GetStateAsync();
             if (observed == state) return;
         }
