@@ -5,6 +5,14 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 dpkg-deb --extract "$deb" "$tmp"
 test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+size=$(dpkg-deb -f "$deb" Installed-Size)
+if [[ ! $size =~ ^[1-9][0-9]*$ ]]; then
+    echo "Missing or invalid Installed-Size (required by Ubuntu aptdaemon)" >&2
+    exit 1
+fi
+payload=$(find "$tmp/usr" -type f -printf '%s\n' | awk '{n += $1} END {print int((n+1023)/1024)}')
+entries=$(find "$tmp/usr" -printf x | wc -c)
+(( size >= payload && size <= payload + entries ))
 test -L "$tmp/usr/bin/legion-toolkit"
 cd "$tmp"
 desktop-file-validate usr/share/applications/legion-toolkit.desktop

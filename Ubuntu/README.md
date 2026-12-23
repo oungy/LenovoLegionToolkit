@@ -1,13 +1,13 @@
 # Lenovo Legion Toolkit for Ubuntu
 
-针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.1.0**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
+针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.1.2**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
 
 ## 安装与启动
 
 有本地 deb 文件时，在文件所在目录运行以下命令。请先检查 APT 列出的软件包变动。主程序内置 .NET 运行时，使用系统自带的 Lenovo 驱动。
 
 ```bash
-sudo apt install ./legion-toolkit_0.1.0_amd64.deb
+sudo apt install ./legion-toolkit_0.1.2_amd64.deb
 legion-toolkit
 ```
 
@@ -40,7 +40,7 @@ dotnet run --project Ubuntu/App
 bash Ubuntu/Packaging/build-deb.sh
 ```
 
-生成的包位于 `outputs/legion-toolkit_0.1.0_amd64.deb`。编译与打包均使用普通用户，不会安装服务。
+生成的包位于 `outputs/legion-toolkit_0.1.2_amd64.deb`。编译与打包均使用普通用户，不会安装服务。
 
 ## 验证
 
@@ -52,7 +52,7 @@ python3 -IB Ubuntu/Tests/test_platform.py
 python3 -IB Ubuntu/Tests/test-service.py
 dotnet build Ubuntu/App
 bash Ubuntu/Tests/test-ui.sh "$PWD/Ubuntu/App/bin/Debug/net10.0/legion-toolkit"
-bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.1.0_amd64.deb
+bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.1.2_amd64.deb
 ```
 
 登录本机 GNOME 后，可以对已安装的程序做只读验证。
@@ -62,6 +62,10 @@ bash Ubuntu/Tests/smoke.sh
 ```
 
 模拟测试覆盖控制请求、权限拒绝、回读失败及插拔电恢复。实际按键、接电与断电、睡眠唤醒和写入后固件是否按预期工作，仍需在对应硬件上验证。首次验证建议记录原值，每次只改一项并恢复，确认系统面板和硬件读数一致。
+
+在 GNOME 桌面上完全退出已有实例后，可用 `python3 -IB Ubuntu/Tests/test-tray.py` 测试已安装应用的托盘退出流程。它使用临时偏好，只操作测试进程自己的托盘，并检查退出时的错误输出。当前控制面板没有文本输入框，因此应用不建立输入法连接。若新增文本输入控件，需同时复测输入法和托盘退出。
+
+GNOME 重新配置显示器时可能将亮度取整到相邻档位。程序手动切换刷新率后会提示观察到的亮度变化，调整亮度时以设备读数为准。自动化不会额外写入屏幕亮度。
 
 ## 卸载与配置
 

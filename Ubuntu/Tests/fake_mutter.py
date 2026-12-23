@@ -15,7 +15,9 @@ xml = """<node><interface name="org.gnome.Mutter.DisplayConfig">
 <property name="Backlight" type="(uaa{sv})" access="read"/>
 </interface></node>"""
 v = GLib.Variant
-level = 59
+# Use a different range from the 83DG's real 1..100 panel. Otherwise its
+# read-only hardware override can move the test thumb when GNOME dims.
+level = 150
 rate = '165'
 spec = ('eDP-1', 'Test', 'Panel', '0')
 
@@ -40,7 +42,7 @@ def method(bus, sender, path, interface, member, args, invocation):
 
 def prop(*args):
     return v('(uaa{sv})', (7, [{'connector': v('s', 'eDP-1'), 'active': v('b', True),
-                               'min': v('i', 1), 'max': v('i', 100), 'value': v('i', level)}]))
+                               'min': v('i', 1), 'max': v('i', 255), 'value': v('i', level)}]))
 
 
 session = Gio.bus_get_sync(Gio.BusType.SESSION, None)

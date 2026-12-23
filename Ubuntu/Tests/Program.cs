@@ -196,6 +196,45 @@ await Test("per-device UPower light and screen change", async () =>
     await For(Feature.Rate).SetStateAsync(new("60"));
     Equal("60", panel.Rate);
 });
+await Test("report GNOME brightness rounding without a second write", async () =>
+{
+    var levels = panel with { Brightness = 65 };
+    int writes = 0;
+    var brightness = new LinuxFeature(Feature.Brightness, () => active, args =>
+    {
+        Equal("brightness", args[^2]);
+        Equal("60", args[^1]);
+        writes++;
+        levels = levels with { Brightness = 59 };
+        return Task.FromResult("");
+    }, () => Task.FromResult<Panel?>(levels));
+    try { await brightness.SetStateAsync(new("60")); }
+    catch (InvalidOperationException ex)
+    {
+        Equal(1, writes);
+        Equal(true, ex.Message.Contains("60") && ex.Message.Contains("59"));
+        Equal("59", (await brightness.GetStateAsync()).Value);
+        return;
+    }
+    throw new Exception("reported an exact match for rounded brightness");
+});
+await Test("refresh rate change never forces a backlight value", async () =>
+{
+    var screen = panel with { Rate = "165", Brightness = 60 };
+    int writes = 0;
+    var rate = new LinuxFeature(Feature.Rate, () => active, args =>
+    {
+        Equal("set", args[^2]);
+        Equal("60", args[^1]);
+        writes++;
+        screen = screen with { Rate = "60", Brightness = 59 };
+        return Task.FromResult("");
+    }, () => Task.FromResult<Panel?>(screen));
+    await rate.SetStateAsync(new("60"));
+    Equal(1, writes);
+    Equal("60", (await rate.GetStateAsync()).Value);
+    Equal(59, screen.Brightness);
+});
 var temp = Directory.CreateTempSubdirectory("llt-settings-");
 try
 {

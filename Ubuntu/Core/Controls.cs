@@ -124,11 +124,15 @@ public sealed class LinuxFeature(Feature key, Func<DeviceState> read, Func<strin
                     key == Feature.Charge ? value : value == "1" ? "true" : "false"]);
                 break;
         }
+        var observed = new Choice("");
         for (int i = 0; i < 4; i++)
         {
             await Task.Delay(120 * (i + 1));
-            if (await GetStateAsync() == state) return;
+            observed = await GetStateAsync();
+            if (observed == state) return;
         }
+        if (key == Feature.Brightness && observed.Value.Length > 0)
+            throw new InvalidOperationException($"所选亮度为 {value}，系统回读为 {observed.Value}，已显示实际亮度");
         throw new InvalidOperationException("设备回读与所选值不一致，已保留设备实际状态");
     }
 }

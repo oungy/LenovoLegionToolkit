@@ -44,6 +44,11 @@ for name in ("microsoft.netcore.app.runtime.linux-x64", "skiasharp.nativeassets.
         file = next(base.glob(pattern))
         shutil.copyfile(file, Path(sys.argv[1]) / (name + "-" + file.name))
 COPY
+# Debian Installed-Size counts the unpacked payload, rounded up per entry in KiB.
+size=$(find "$stage/usr" -printf '%y %s\n' | awk '
+    { total += ($1 == "f" || $1 == "l") ? int(($2+1023)/1024) : 1 }
+    END { print total }')
+printf 'Installed-Size: %s\n' "$size" >> "$stage/DEBIAN/control"
 find "$app" -type f ! -name legion-toolkit -exec chmod 644 {} +
 chmod -R go-w "$stage"
 chmod 755 "$stage"

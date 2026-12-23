@@ -107,9 +107,14 @@ public sealed partial class MainWindow : Window
         _body.IsEnabled = false;
         try
         {
+            var oldBrightness = _panel?.Brightness;
             await Apply(key, value);
             _rules.Forget(key);
-            Notice("设置已应用");
+            if (key == Feature.Rate && oldBrightness is int before &&
+                _panel?.Brightness is int after && before != after)
+                Notice($"已切换到 {value} Hz，屏幕亮度由 {before} 变为 {after}");
+            else
+                Notice("设置已应用");
         }
         catch (Exception ex) { Notice(ex.Message, true); }
         finally

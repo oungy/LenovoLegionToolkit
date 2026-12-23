@@ -46,6 +46,9 @@ internal static class Program
             return 0;
         }
         return AppBuilder.Configure<App>().UseX11().UseSkia()
+            // This dashboard has no text inputs. Avoid opening an IBus session whose
+            // disconnect callbacks can outlive the X11 dispatcher on GNOME.
+            .With(new X11PlatformOptions { EnableIme = false })
             .StartWithClassicDesktopLifetime(args);
     }
 }

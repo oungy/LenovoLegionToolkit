@@ -207,7 +207,7 @@ public sealed partial class MainWindow
         var page = Section("关于");
         var info = Stack();
         info.Children.Add(Text("Lenovo Legion Toolkit", 23, true));
-        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.1.0  ·  GPLv3", 15));
+        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.1.2  ·  GPLv3", 15));
         info.Children.Add(Divider());
         info.Children.Add(Metric("机型", () => $"{_hardware.Product}  ({_hardware.Model})"));
         info.Children.Add(Metric("BIOS", () => _hardware.Bios ?? "—"));
