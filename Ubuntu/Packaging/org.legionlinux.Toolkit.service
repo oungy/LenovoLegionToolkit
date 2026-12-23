@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.legionlinux.Toolkit
+User=root
+Exec=/usr/bin/python3 -I -B /usr/lib/legion-toolkit/service.py

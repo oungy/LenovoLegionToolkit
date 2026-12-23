@@ -1,0 +1,195 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Styling;
+using Avalonia.Threading;
+
+namespace Legion.Desktop;
+
+public sealed partial class MainWindow : Window
+{
+    private readonly Preferences _preferences = new(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.ProcessPath!);
+    private readonly Hardware _hardware = new();
+    private readonly Telemetry _telemetry = new();
+    private readonly PowerRules _rules = new();
+    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
+    private readonly List<Action> _bindings = [];
+    private readonly Options _options;
+    private readonly string _cpu = Telemetry.CpuName;
+    private readonly string? _gpu = Telemetry.GpuName;
+    private DeviceState _state;
+    private Panel? _panel;
+    private Vitals? _data;
+    private DateTime _screenRead, _trayRead, _messageUntil;
+    private bool _busy, _polling, _sync;
+    private string _message = "";
+    private bool _error;
+    private int _page;
+    private TextBlock _status = null!;
+    private Border _body = null!;
+    public Action? ExitRequested { get; set; }
+    public Action<string>? ProfileChanged { get; set; }
+    public bool Quitting { get; set; }
+    public bool HasTray { get; private set; }
+
+    public MainWindow()
+    {
+        _options = _preferences.Load();
+        _state = _hardware.Read();
+        Title = "Lenovo Legion Toolkit";
+        Icon = new WindowIcon(Path.Combine(AppContext.BaseDirectory, "logo.png"));
+        Width = 1250;
+        Height = 806;
+        MinWidth = 1100;
+        MinHeight = 650;
+        WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        SystemDecorations = SystemDecorations.BorderOnly;
+        FontFamily = new FontFamily("Ubuntu, Noto Sans CJK SC, sans-serif");
+        FontSize = 14;
+        Build();
+        Closing += (_, e) =>
+        {
+            if (Quitting) return;
+            e.Cancel = true;
+            if (_options.Tray && HasTray) Hide();
+            else Dispatcher.UIThread.Post(() => ExitRequested?.Invoke());
+        };
+        Opened += (_, _) => _ = Poll(true);
+        Activated += (_, _) => _ = Poll(true);
+        _timer.Tick += (_, _) => _ = Poll(false);
+        _timer.Start();
+        _ = Poll(true);
+    }
+
+    public void Stop()
+    {
+        _timer.Stop();
+        _telemetry.Dispose();
+    }
+
+    private void Notice(string text, bool error = false)
+    {
+        _message = text;
+        _error = error;
+        _messageUntil = DateTime.UtcNow.AddSeconds(error ? 12 : 4);
+        if (!IsVisible && error) _ = Notify(text);
+        Refresh();
+    }
+
+    private static async Task Notify(string text)
+    {
+        try { await DesktopBus.Run("/usr/bin/notify-send", "-a", "Legion Toolkit", "-t", "2400",
+            "-i", "legion-toolkit", "Lenovo Legion Toolkit", text); }
+        catch (Exception) { /* Notifications can be disabled by the desktop. */ }
+    }
+
+    private LinuxFeature Controller(Feature key) => new(key, _hardware.Read, DesktopBus.Run, DesktopBus.Screen);
+
+    private async Task<string?> Current(Feature feature)
+    {
+        var v = (await Controller(feature).GetStateAsync()).Value;
+        return string.IsNullOrEmpty(v) ? null : v;
+    }
+
+    private async Task Apply(Feature key, string value)
+    {
+        if (_hardware.Model != "83DG") throw new InvalidOperationException("当前版本仅支持拯救者 83DG");
+        await Controller(key).SetStateAsync(new Choice(value));
+        if (key is Feature.Rate or Feature.Brightness) _panel = await DesktopBus.Screen();
+    }
+
+    public async void Request(Feature key, string value)
+    {
+        if (_sync || _busy || Quitting) return;
+        if (LinuxFeature.Current(key, _state, _panel) == value) return;
+        _busy = true;
+        _body.IsEnabled = false;
+        try
+        {
+            await Apply(key, value);
+            _rules.Forget(key);
+            Notice("设置已应用");
+        }
+        catch (Exception ex) { Notice(ex.Message, true); }
+        finally
+        {
+            _busy = false;
+            _body.IsEnabled = true;
+            await Poll(true);
+            Refresh();
+        }
+    }
+
+    private async Task UpdateTray()
+    {
+        _trayRead = DateTime.UtcNow;
+        try
+        {
+            HasTray = await DesktopBus.Run("/usr/bin/busctl", "--user", "get-property",
+                "org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
+                "org.kde.StatusNotifierWatcher", "IsStatusNotifierHostRegistered") == "b true";
+        }
+        catch (Exception) { HasTray = false; }
+    }
+
+    private async Task Poll(bool force)
+    {
+        if (_polling || _busy || Quitting) return;
+        _polling = true;
+        try
+        {
+            var old = _state;
+            _state = _hardware.Read();
+            if (old.Power != _state.Power && _state.Power != null && _options.Notify)
+                _ = Notify(Mapping.Label(_state.Power));
+            if (_state.Power != null) ProfileChanged?.Invoke(Mapping.Label(_state.Power));
+            if (IsVisible && _page <= 1) _data = _telemetry.Read();
+            if (IsVisible && _page == 0) _panel = _hardware.WithActualBrightness(_panel);
+            if (!IsVisible && _data != null) { _data = null; _telemetry.Dispose(); }
+            Refresh();
+            if (force || (DateTime.UtcNow - _trayRead).TotalSeconds > 60) await UpdateTray();
+            if (_busy) return;
+            if (IsVisible && _page == 0 && (force || (DateTime.UtcNow - _screenRead).TotalSeconds > 15))
+            {
+                _screenRead = DateTime.UtcNow;
+                try { _panel = await DesktopBus.Screen(); }
+                catch (Exception) { _panel = null; }
+            }
+            if (_busy) return;
+            _busy = true;
+            try
+            {
+                await _rules.Observe(_state.Ac, _options, Current, Apply);
+                if (old.Ac != _state.Ac) _state = _hardware.Read();
+            }
+            finally { _busy = false; }
+            Refresh();
+        }
+        catch (Exception e) { Notice(e.Message, true); }
+        finally { _polling = false; }
+    }
+
+    private void Refresh()
+    {
+        _sync = true;
+        try
+        {
+            foreach (var bind in _bindings) bind();
+            var alert = _messageUntil > DateTime.UtcNow;
+            _status.Foreground = alert && _error ? ColorBrush(Dark ? "#FFA69A" : "#AF2E20") : Muted;
+            _status.Text = alert ? _message : _state.Ac switch
+            {
+                true => "已连接电源", false => "正在使用电池", _ => "电源状态未知"
+            };
+            ToolTip.SetTip(_status, _status.Text);
+        }
+        finally { _sync = false; }
+    }
+
+    private void Save()
+    {
+        try { _preferences.Save(_options); }
+        catch (Exception e) { Notice(e.Message, true); }
+    }
+}

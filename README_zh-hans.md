@@ -1,3 +1,5 @@
+**Ubuntu 26.04 · 拯救者 Y7000P IRX9（83DG）** — 本分支已加入 [Ubuntu 版及安装、编译说明](Ubuntu/README.md)。以下为上游 Windows 版文档。
+
 <div align="center">
   <img height="128" src="assets/logo.png" alt="Lenovo Legion Toolkit Logo">
   

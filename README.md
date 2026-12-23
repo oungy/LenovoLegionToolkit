@@ -1,3 +1,5 @@
+**Ubuntu 26.04 · Legion Y7000P IRX9 (83DG)** — This fork includes an [Ubuntu desktop port with installation and build instructions](Ubuntu/README.md). The original Windows project is described below.
+
 <div align="center">
   <img height="128" src="assets/logo.png" alt="Lenovo Legion Toolkit Logo">
   

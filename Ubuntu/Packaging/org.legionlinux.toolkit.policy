@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+    "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<policyconfig>
+  <vendor>Legion Toolkit for Ubuntu</vendor>
+  <action id="org.legionlinux.toolkit.charge">
+    <description>Set battery charging mode</description>
+    <description xml:lang="zh_CN">切换电池充电模式</description>
+    <message>Authenticate to change the battery charging mode.</message>
+    <message xml:lang="zh_CN">需要身份验证才能切换电池充电模式。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.fnlock">
+    <description>Set Fn lock</description>
+    <description xml:lang="zh_CN">切换 Fn 锁定</description>
+    <message>Authenticate to change the keyboard Fn lock.</message>
+    <message xml:lang="zh_CN">需要身份验证才能切换键盘 Fn 锁定。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.usb">
+    <description>Set always-on USB charging</description>
+    <description xml:lang="zh_CN">切换 USB 持续供电</description>
+    <message>Authenticate to change always-on USB charging.</message>
+    <message xml:lang="zh_CN">需要身份验证才能切换 USB 持续供电。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

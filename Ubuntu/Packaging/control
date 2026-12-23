@@ -1,0 +1,13 @@
+Package: legion-toolkit
+Version: 0.1.0
+Section: utils
+Priority: optional
+Architecture: amd64
+Maintainer: Legion Toolkit Ubuntu contributors <175052914+oungy@users.noreply.github.com>
+Homepage: https://github.com/oungy/LenovoLegionToolkit
+Depends: libc6, libstdc++6, libgcc-s1, libicu78, libssl3t64, zlib1g, libfontconfig1, libx11-6, libxrandr2, libxext6, libxrender1, libxfixes3, libxi6, libice6, libsm6, python3, python3-gi, python3-dbus, polkitd, dbus, systemd, upower, power-profiles-daemon, libnotify-bin, xwayland
+Recommends: fonts-noto-cjk
+Description: Lenovo Legion Toolkit for the Y7000P IRX9 on Ubuntu
+ Community desktop port for Ubuntu 26.04 GNOME on the 83DG.
+ Uses existing kernel drivers. Includes a D-Bus activated, polkit
+ protected helper for charging mode, Fn lock and powered USB.

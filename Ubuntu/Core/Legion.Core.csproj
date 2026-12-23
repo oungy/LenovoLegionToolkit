@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <Compile Include="../../LenovoLegionToolkit.Lib/Features/IFeature.cs" Link="Features/IFeature.cs" />
+    <EmbeddedResource Include="../../LenovoLegionToolkit.Lib/Resources/Resource.zh-hans.resx" LogicalName="LLT.zh.resources" WithCulture="false" />
+    <None Include="../Platform/display.py" Link="display.py" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../Platform/display.py')" />
+  </ItemGroup>
+</Project>

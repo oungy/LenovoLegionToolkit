@@ -490,3 +490,8 @@ FodyWeavers.xsd
 # Local HID tracing utility
 /tools/HidSetFeatureTrace/
 /CapabilityProbe
+
+# Local Ubuntu build tools and packages
+/work/
+/outputs/
+__pycache__/

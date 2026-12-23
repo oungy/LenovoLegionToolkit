@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Lenovo Legion Toolkit
+GenericName=Legion laptop controls
+GenericName[zh_CN]=拯救者控制中心
+Comment=Control power profiles, charging, keyboard and display
+Comment[zh_CN]=管理性能模式、电池、键盘和屏幕
+Exec=/usr/bin/legion-toolkit
+Icon=legion-toolkit
+Terminal=false
+Type=Application
+Categories=Settings;HardwareSettings;
+StartupWMClass=legion-toolkit

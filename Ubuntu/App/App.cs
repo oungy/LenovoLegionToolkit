@@ -1,0 +1,91 @@
+using System.IO.Pipes;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Themes.Fluent;
+using Avalonia.Styling;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace Legion.Desktop;
+
+public sealed class App : Application
+{
+    internal static string InstanceId => "legion-toolkit-" + Environment.UserName + "-" +
+        (Environment.GetEnvironmentVariable("DISPLAY") ?? "desktop").Replace('/', '_');
+    public override void Initialize()
+    {
+        var fluent = new FluentTheme();
+        fluent.Palettes[ThemeVariant.Dark] = new ColorPaletteResources { Accent = Color.Parse("#30AEEC") };
+        fluent.Palettes[ThemeVariant.Light] = new ColorPaletteResources { Accent = Color.Parse("#0074B6") };
+        Styles.Add(fluent);
+    }
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        var life = (IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!;
+        life.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        var window = new MainWindow();
+        var tray = new TrayIcon { Icon = window.Icon, ToolTipText = "Lenovo Legion Toolkit", IsVisible = true };
+        var menu = new NativeMenu();
+        void Item(string title, Action action)
+        {
+            var item = new NativeMenuItem(title);
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        void Show()
+        {
+            window.Show();
+            if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+            window.Activate();
+        }
+        void Quit()
+        {
+            window.Quitting = true;
+            tray.Dispose();
+            life.Shutdown();
+        }
+        Item("打开 Legion Toolkit", Show);
+        menu.Items.Add(new NativeMenuItemSeparator());
+        foreach (string mode in new[] { "low-power", "balanced", "performance" })
+            Item(Mapping.Label(mode), () => window.Request(Feature.Power, mode));
+        menu.Items.Add(new NativeMenuItemSeparator());
+        Item("退出", Quit);
+        tray.Menu = menu;
+        tray.Clicked += (_, _) => Show();
+        TrayIcon.SetIcons(this, new TrayIcons { tray });
+        window.ExitRequested = Quit;
+        window.ProfileChanged = text => tray.ToolTipText = "Lenovo Legion Toolkit · " + text;
+        var cancel = new CancellationTokenSource();
+        life.Exit += (_, _) => { cancel.Cancel(); window.Stop(); };
+        _ = Listen(Show, cancel.Token);
+        if (life.Args?.Contains("--minimized") != true) life.MainWindow = window;
+        else _ = ShowIfTrayMissing(window, Show);
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    private static async Task ShowIfTrayMissing(MainWindow window, Action show)
+    {
+        await Task.Delay(3000);
+        if (!window.HasTray) show();
+    }
+
+    private static async Task Listen(Action activate, CancellationToken token)
+    {
+        while (!token.IsCancellationRequested)
+        {
+            try
+            {
+                using var pipe = new NamedPipeServerStream(InstanceId, PipeDirection.In, 1,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await pipe.WaitForConnectionAsync(token);
+                var data = new byte[1];
+                if (await pipe.ReadAsync(data, token) == 1 && data[0] == 1)
+                    Dispatcher.UIThread.Post(activate);
+            }
+            catch (OperationCanceledException) { break; }
+            catch (IOException) { await Task.Delay(500); }
+        }
+    }
+}

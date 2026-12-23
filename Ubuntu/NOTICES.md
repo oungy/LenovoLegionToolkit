@@ -1,0 +1,34 @@
+# Ubuntu port notices
+
+The Ubuntu application includes the upstream IFeature contract, Simplified Chinese
+resource strings and icon from Lenovo Legion Toolkit. See the repository LICENSE
+(GPLv3) and NOTICE. Full source and build scripts are available in the Ubuntu
+directory of https://github.com/oungy/LenovoLegionToolkit.
+
+The self-contained package includes the .NET runtime, SkiaSharp, HarfBuzzSharp
+and native components. Their license and third-party notices are copied into
+/usr/share/doc/legion-toolkit at packaging time.
+
+## MIT components
+
+- Avalonia and related modules, Copyright 2013–2026 The AvaloniaUI Project.
+- MicroCom.Runtime, Copyright 2021 Nikita Tsukanov.
+- Tmds.DBus.Protocol, Copyright Tom Deseyn.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

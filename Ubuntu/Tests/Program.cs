@@ -1,0 +1,226 @@
+using Legion;
+
+int passed = 0, failed = 0;
+void Equal<T>(T expected, T actual)
+{
+    if (!Equals(expected, actual)) throw new Exception($"expected [{expected}], got [{actual}]");
+}
+void Reject(Action act)
+{
+    try { act(); }
+    catch (InvalidOperationException) { return; }
+    throw new Exception("accepted an invalid or unsafe request");
+}
+async Task Test(string title, Func<Task> check)
+{
+    try { await check(); Console.WriteLine("PASS " + title); passed++; }
+    catch (Exception e) { Console.WriteLine($"FAIL {title}: {e.Message}"); failed++; }
+}
+await Test("GNOME profile mapping and AC guard", () =>
+{
+    Equal("power-saver", Mapping.Profile("low-power", false));
+    Equal("performance", Mapping.Profile("performance", true));
+    Equal("balanced", Mapping.Profile("balanced", null));
+    Reject(() => Mapping.Profile("performance", false));
+    Reject(() => Mapping.Profile("performance", null));
+    Reject(() => Mapping.Profile("custom", true));
+    Reject(() => Mapping.Profile("max-power", true));
+    return Task.CompletedTask;
+});
+await Test("LLT Simplified Chinese labels", () =>
+{
+    Equal("野兽模式", Mapping.Label("performance"));
+    Equal("养护", Mapping.Label("Long_Life"));
+    Equal("快充", Mapping.Label("Fast"));
+    return Task.CompletedTask;
+});
+
+var dir = Directory.CreateTempSubdirectory("llt-tests-");
+void Put(string name, string value)
+{
+    var path = Path.Combine(dir.FullName, name);
+    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+    File.WriteAllText(path, value + "\n");
+}
+try
+{
+    var hardware = new Hardware(dir.FullName);
+    await Test("missing hardware stays unknown", () =>
+    {
+        var state = hardware.Read();
+        Equal<string?>(null, state.Power);
+        Equal<bool?>(null, state.Ac);
+        Equal<double?>(null, state.Health);
+        return Task.CompletedTask;
+    });
+    await Test("panel brightness uses hardware when GNOME cache is stale, only with matching scale", () =>
+    {
+        var p = new Panel("165", ["165"], 2560, 1600, false, 59, 1, 100);
+        Put("class/backlight/nvidia_0/actual_brightness", "65");
+        Put("class/backlight/nvidia_0/max_brightness", "100");
+        Equal(65, hardware.WithActualBrightness(p)?.Brightness);
+        Put("class/backlight/nvidia_0/max_brightness", "255");
+        Equal(59, hardware.WithActualBrightness(p)?.Brightness);
+        Equal<int?>(null, hardware.WithActualBrightness(p with { Brightness = null })?.Brightness);
+        return Task.CompletedTask;
+    });
+    Put("class/platform-profile/platform-profile-1/name", "other");
+    Put("class/platform-profile/platform-profile-1/profile", "low-power");
+    Put("class/platform-profile/platform-profile-7/name", "lenovo-wmi-gamezone");
+    Put("class/platform-profile/platform-profile-7/profile", "balanced");
+    Put("class/power_supply/AC/type", "Mains");
+    Put("class/power_supply/AC/online", "1");
+    Put("class/power_supply/BAT3/type", "Battery");
+    Put("class/power_supply/BAT3/charge_types", "Fast [Standard] Long_Life");
+    Put("class/power_supply/BAT3/energy_full", "74000000");
+    Put("class/power_supply/BAT3/energy_full_design", "80000000");
+    Put("class/leds/platform::kbd_backlight/brightness", "2");
+    Put("bus/platform/drivers/ideapad_acpi/VPC2004:00/usb_charging", "1");
+    await Test("discover by provider name, not device number", () =>
+    {
+        var state = hardware.Read();
+        Equal("balanced", state.Power);
+        Equal(true, state.Ac);
+        Equal(2, state.Backlight);
+        Equal(true, state.Usb);
+        return Task.CompletedTask;
+    });
+    await Test("bracketed charge mode, transitions and health", () =>
+    {
+        var state = hardware.Read();
+        Equal("Standard", state.Charge);
+        Equal("Fast,Standard,Long_Life", string.Join(",", state.Modes));
+        Equal(92.5, state.Health);
+        Put("class/power_supply/BAT3/charge_types", "Standard [Long_Life]");
+        Put("class/power_supply/BAT3/energy_full_design", "0");
+        var now = hardware.Read();
+        Equal("Long_Life", now.Charge);
+        Equal(2, now.Modes.Length);
+        Equal<double?>(null, now.Health);
+        return Task.CompletedTask;
+    });
+}
+finally { dir.Delete(true); }
+
+var settings = new Options { AutoRate = true, AutoQuiet = true, AutoLight = true };
+var device = new Dictionary<Feature,string> {
+    [Feature.Rate] = "165", [Feature.Power] = "balanced", [Feature.Backlight] = "2"
+};
+var operations = new List<string>();
+Task<string?> Read(Feature feature) => Task.FromResult(device.GetValueOrDefault(feature));
+Task Set(Feature f, string v)
+{
+    operations.Add($"{f}={v}");
+    device[f] = v;
+    return Task.CompletedTask;
+}
+await Test("AC transitions are idempotent and restore only owned changes", async () =>
+{
+    var rules = new PowerRules();
+    async Task Observe(bool? ac) => await rules.Observe(ac, settings, Read, Set);
+    await Observe(true);
+    await Observe(null);
+    Equal(0, operations.Count);
+    await Observe(false);
+    await Observe(false);
+    Equal(3, operations.Count);
+    Equal("60", device[Feature.Rate]);
+    Equal("low-power", device[Feature.Power]);
+    Equal("0", device[Feature.Backlight]);
+    device[Feature.Backlight] = "1";
+    await Observe(true);
+    Equal("165", device[Feature.Rate]);
+    Equal("balanced", device[Feature.Power]);
+    Equal("1", device[Feature.Backlight]);
+    Equal(5, operations.Count);
+});
+await Test("no reapply after a failed or disabled action", async () =>
+{
+    operations.Clear();
+    var rules = new PowerRules();
+    var options = new Options { AutoRate = true };
+    await rules.Observe(true, options, Read, Set);
+    var caught = false;
+    try
+    {
+        await rules.Observe(false, options, Read, (_, _) => throw new IOException("Mutter refused"));
+    }
+    catch (InvalidOperationException) { caught = true; }
+    Equal(true, caught);
+    await rules.Observe(true, options, Read, Set);
+    Equal(0, operations.Count);
+    await rules.Observe(false, options, Read, Set);
+    options.AutoRate = false;
+    await rules.Observe(true, options, Read, Set);
+    Equal(1, operations.Count);
+});
+var active = new DeviceState(true, "balanced", "Standard", ["Standard","Long_Life"],
+    1, true, false, 70, null, null, null, null, null, null);
+var requests = new List<string[]>();
+var panel = new Panel("165", ["60","165"], 2560, 1600, false, 65, 1, 100);
+Task<Panel?> PanelState() => Task.FromResult<Panel?>(panel);
+Task<string> Dispatch(string[] args)
+{
+    requests.Add(args);
+    if (args.Contains("SetCharge")) active = active with { Charge = args[^1] };
+    if (args.Contains("SetBrightness")) active = active with { Backlight = int.Parse(args[^1]) };
+    if (args.Contains("EnumerateKbdBacklights")) return Task.FromResult("ao 1 \"/org/freedesktop/UPower/KbdBacklight/light0\"");
+    if (args.Contains("set")) panel = panel with { Rate = args[^1] };
+    return Task.FromResult("");
+}
+LinuxFeature For(Feature key) => new(key, () => active, Dispatch, PanelState);
+async Task Denied(Func<Task> action)
+{
+    try { await action(); }
+    catch (InvalidOperationException) { return; }
+    throw new Exception("invalid operation accepted");
+}
+await Test("unavailable charge and brightness blocked before dispatch", async () =>
+{
+    await Denied(() => For(Feature.Charge).SetStateAsync(new("Fast")));
+    await Denied(() => For(Feature.Brightness).SetStateAsync(new("101")));
+    Equal(0, requests.Count);
+});
+await Test("writes use typed helper, skip unchanged and verify firmware response", async () =>
+{
+    await For(Feature.Charge).SetStateAsync(new("Long_Life"));
+    Equal("Long_Life", (await For(Feature.Charge).GetStateAsync()).Value);
+    await For(Feature.Charge).SetStateAsync(new("Long_Life"));
+    Equal(1, requests.Count);
+    await Denied(() => For(Feature.Usb).SetStateAsync(new("0")));
+});
+await Test("per-device UPower light and screen change", async () =>
+{
+    await For(Feature.Backlight).SetStateAsync(new("2"));
+    Equal(2, active.Backlight);
+    await For(Feature.Rate).SetStateAsync(new("60"));
+    Equal("60", panel.Rate);
+});
+var temp = Directory.CreateTempSubdirectory("llt-settings-");
+try
+{
+    var store = new Preferences(temp.FullName, "/opt/my toolkit/bin/legion-toolkit");
+    await Test("opt-in rules persist and corrupt settings cannot enable writes", () =>
+    {
+        Equal(false, store.Load().AutoRate);
+        store.Save(new Options { AutoRate = true, Theme = "Light" });
+        Equal(true, store.Load().AutoRate);
+        Equal("Light", store.Load().Theme);
+        File.WriteAllText(Directory.GetFiles(temp.FullName, "*.json", SearchOption.AllDirectories).Single(), "{");
+        Equal(false, store.Load().AutoRate);
+        return Task.CompletedTask;
+    });
+    await Test("startup entry handles spaces, disabled removes only own desktop entry", () =>
+    {
+        store.SetStartup(true);
+        Equal(true, store.Startup);
+        var launcher = Directory.GetFiles(temp.FullName, "*.desktop", SearchOption.AllDirectories).Single();
+        Equal(true, File.ReadAllText(launcher).Contains("Exec=\"/opt/my toolkit/bin/legion-toolkit\" --minimized"));
+        store.SetStartup(false);
+        Equal(false, File.Exists(launcher));
+        return Task.CompletedTask;
+    });
+}
+finally { temp.Delete(true); }
+Console.WriteLine($"{passed} passed, {failed} failed");
+return failed == 0 ? 0 : 1;
