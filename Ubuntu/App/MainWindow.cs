@@ -241,8 +241,11 @@ public sealed partial class MainWindow : Window
                 }
             }
             if (Quitting) return;
-            if (Shown && _page == 5 && (force || _tuning == null || old.Power != _state.Power))
-                _tuning = _hardware.ReadTuning();
+            if (Shown && _page == 5)
+            {
+                ReadCpu();
+                if (force || old.Power != _state.Power) await ReadBackups();
+            }
             if (DashboardActive)
             {
                 _data = _telemetry.Read();

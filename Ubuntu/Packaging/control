@@ -1,5 +1,5 @@
 Package: legion-toolkit
-Version: 0.2.0
+Version: 0.3.0
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -10,4 +10,5 @@ Recommends: fonts-noto-cjk
 Description: Lenovo Legion Toolkit for the Y7000P IRX9 on Ubuntu
  Community desktop port for Ubuntu 26.04 GNOME on the 83DG.
  Uses existing kernel drivers. Includes a D-Bus activated, polkit
- protected helper for charging mode, Fn lock and powered USB.
+ protected helper for charging mode, Fn lock, powered USB,
+ Lenovo firmware profiles and reversible CPU power limit trials.

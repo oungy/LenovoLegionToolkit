@@ -15,7 +15,7 @@ public sealed class Preferences(string config, string executable)
 
     public void Save(Options options) => SaveFile(_file, JsonSerializer.Serialize(options));
 
-    private static void SaveFile(string path, string contents)
+    internal static void SaveFile(string path, string contents)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var tmp = path + "." + Guid.NewGuid().ToString("N");

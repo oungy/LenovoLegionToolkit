@@ -24,6 +24,34 @@ click() { xdotool mousemove --window "$id" "$1" "$2" click 1; sleep 0.35; }
 click 42 155
 click 42 235
 click 42 317
+# The editor must keep changes local, even if the hardware is in custom mode.
+# Exercise the actual controls when running on a machine reporting these limits.
+if "$exe" --status 2>/dev/null | python3 -c '
+import json,sys
+t=json.load(sys.stdin)["tuning"]
+assert all(v and v["current"] and v["minimum"] < v["current"] <= v["maximum"] and
+           v["increment"] == 1 for v in (t["pl1"], t["pl2"]))
+assert t["pl1"]["current"] < t["pl2"]["current"]'; then
+    click 1005 286
+    click 1152 152
+    dialog=$(timeout 3 xdotool search --sync --onlyvisible --name '^Legion Toolkit ' | head -1)
+    xdotool windowfocus "$dialog"
+    xdotool key ctrl+a
+    xdotool type 'Test'
+    xdotool mousemove --window "$dialog" 448 172 click 1
+    sleep .55
+    click 1004 380
+    click 1152 152
+    dialog=$(timeout 3 xdotool search --sync --onlyvisible --name '^Legion Toolkit ' | head -1)
+    xdotool mousemove --window "$dialog" 445 174 click 1
+    sleep .55
+    python3 -c '
+import sys,json
+a,b=json.load(open(sys.argv[1]))
+assert a["Name"]=="Test" and b["Name"]!="Test"
+assert a["Limits"]["Pl2"]==b["Limits"]["Pl2"]+1' "$XDG_CONFIG_HOME/legion-toolkit/cpu-presets.json"
+    echo 'PASS: two independent CPU presets saved locally'
+fi
 click 42 670
 click 1165 165
 click 1165 165

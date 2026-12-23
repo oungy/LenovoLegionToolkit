@@ -46,12 +46,14 @@ internal static class Program
             }
             return 0;
         }
+        // Use XIM for preset names. The IBus D-Bus disconnect callback can
+        // otherwise outlive the X11 dispatcher during GNOME tray shutdown.
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("AVALONIA_IM_MODULE")))
+            Environment.SetEnvironmentVariable("AVALONIA_IM_MODULE", "xim");
         return AppBuilder.Configure<App>().UseX11().UseSkia()
-            // This dashboard has no text inputs. Avoid opening an IBus session whose
-            // disconnect callbacks can outlive the X11 dispatcher on GNOME.
             .With(new X11PlatformOptions
             {
-                EnableIme = false,
+                EnableIme = true,
                 // A hidden GLX context can pin the laptop GPU even after closing NVML.
                 RenderingMode = [X11RenderingMode.Software]
             })

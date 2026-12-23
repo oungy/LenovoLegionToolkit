@@ -1,4 +1,7 @@
 """D-Bus activated privileged helper for fixed switches on the Y7000P IRX9."""
+import json
+import sys
+import time
 from pathlib import Path
 
 import dbus
@@ -6,6 +9,12 @@ import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
 
+# The D-Bus activation command uses Python isolated mode. Import only from
+# the package directory, never the caller's working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from cpu_power import CpuPower
+
+TRIAL_MS = 30_000
 BUS = 'org.legionlinux.Toolkit'
 PATH = '/org/legionlinux/Toolkit'
 
@@ -51,7 +60,9 @@ def write_value(root, name, value):
 
 
 class Switches(dbus.service.Object):
-    def __init__(self, bus, loop):
+    def __init__(self, bus, loop, cpu=None):
+        self.cpu = cpu or CpuPower(Path('/sys'), Path('/var/lib/legion-toolkit'))
+        self.owner = None
         self.bus = bus
         self.loop = loop
         self.timer = None
@@ -63,7 +74,7 @@ class Switches(dbus.service.Object):
             GLib.source_remove(self.timer)
         self.timer = GLib.timeout_add_seconds(45, self.loop.quit)
 
-    def change(self, sender, operation, value):
+    def authorize(self, sender, operation):
         authority = self.bus.get_object('org.freedesktop.PolicyKit1',
                                         '/org/freedesktop/PolicyKit1/Authority')
         subject = ('system-bus-name', {'name': dbus.String(sender, variant_level=1)})
@@ -73,8 +84,80 @@ class Switches(dbus.service.Object):
         if not ok:
             raise dbus.exceptions.DBusException('未授权', name=BUS + '.Denied')
         self.expire()
+
+    def check_idle(self):
+        if self.owner:
+            raise dbus.exceptions.DBusException('请先完成或取消功耗试用', name=BUS + '.Busy')
+
+    def change(self, sender, operation, value):
+        self.check_idle()
+        self.authorize(sender, operation)
         try:
             write_value(Path('/sys'), operation, value)
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+
+    @dbus.service.method(BUS, in_signature='', out_signature='s')
+    def GetCpuBackups(self):
+        try:
+            return json.dumps(self.cpu.records())
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+
+    @dbus.service.method(BUS, in_signature='uu', out_signature='', sender_keyword='sender')
+    def SaveCpuBackup(self, first, second, sender=None):
+        self.check_idle()
+        self.authorize(sender, 'backup')
+        try:
+            self.cpu.backup((int(first), int(second)))
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+
+    @dbus.service.method(BUS, in_signature='suuuu', out_signature='b', sender_keyword='sender')
+    def BeginCpuTrial(self, source, old1, old2, new1, new2, sender=None):
+        self.check_idle()
+        if source not in ('edit', 'manual', 'previous', 'pending'):
+            raise dbus.exceptions.DBusException('未知的功耗来源', name=BUS + '.Failed')
+        self.authorize(sender, 'cpu')
+        try:
+            started = self.cpu.begin(str(source), (int(old1), int(old2)), (int(new1), int(new2)))
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+        if started:
+            self.owner = sender
+            self.deadline = time.monotonic() + TRIAL_MS / 1000
+            self.watchdog = GLib.timeout_add(TRIAL_MS, self.cancel_trial)
+            self.watch = self.bus.watch_name_owner(sender, self.owner_changed)
+        return started
+
+    def owner_changed(self, owner):
+        if self.owner and not owner:
+            self.cancel_trial()
+
+    def cancel_trial(self):
+        if self.owner:
+            try:
+                self.finish_trial(False)
+            except (ValueError, OSError) as error:
+                print(f'CPU recovery pending: {error}', file=sys.stderr)
+        return False
+
+    def finish_trial(self, keep):
+        self.owner = None
+        GLib.source_remove(self.watchdog)
+        self.watch.cancel()
+        self.expire()
+        self.cpu.finish(keep)
+
+    @dbus.service.method(BUS, in_signature='b', out_signature='', sender_keyword='sender')
+    def FinishCpuTrial(self, keep, sender=None):
+        if not self.owner or sender != self.owner:
+            raise dbus.exceptions.DBusException('功耗试用已结束或来自其他会话，请刷新', name=BUS + '.Denied')
+        try:
+            late = keep and time.monotonic() >= self.deadline
+            self.finish_trial(bool(keep) and not late)
+            if late:
+                raise ValueError('确认超时，已恢复原值')
         except (ValueError, OSError) as error:
             raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
 

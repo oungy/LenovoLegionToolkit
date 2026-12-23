@@ -23,8 +23,10 @@ import configparser
 import shlex
 policy = ET.parse('usr/share/polkit-1/actions/org.legionlinux.toolkit.policy')
 actions = policy.findall('action')
-assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock', 'custom')}
+assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock', 'custom', 'cpu', 'backup')}
 for a in actions:
+    if a.get('id').endswith(('.cpu', '.backup')):
+        assert a.findtext('defaults/allow_active') == 'auth_admin'
     assert a.findtext('defaults/allow_inactive') == 'no'
     assert a.findtext('defaults/allow_active') in ('auth_admin_keep', 'auth_admin')
 conf = ET.parse('usr/share/dbus-1/system.d/org.legionlinux.Toolkit.conf')
@@ -35,6 +37,8 @@ launch = service['D-BUS Service']
 assert launch['User'] == 'root'
 args = shlex.split(launch['Exec'])
 assert args[:2] == ['/usr/bin/python3', '-I'] and Path('.' + args[-1]).is_file()
+for module in ('cpu_power.py', 'cpu_client.py'):
+    assert Path('usr/lib/legion-toolkit', module).is_file()
 assert not any(p.name.endswith('.pdb') for p in Path('.').rglob('*'))
 PY
 env -u DOTNET_ROOT -u LD_LIBRARY_PATH PATH=/usr/bin:/bin ./usr/lib/legion-toolkit/legion-toolkit --help

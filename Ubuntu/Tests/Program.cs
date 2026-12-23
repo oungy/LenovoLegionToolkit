@@ -372,5 +372,62 @@ try
     });
 }
 finally { temp.Delete(true); }
+await Test("CPU draft requires usable, ordered, stepped limits", () =>
+{
+    var bounds = new Tuning(new(60, 70, 50, 115, 2), new(85, 119, 60, 167, 1));
+    Equal(new CpuPair(60, 85), CpuPair.Current(bounds));
+    Equal(new CpuPair(70, 119), CpuPair.Defaults(bounds));
+    Equal(true, new CpuPair(60, 85).Fits(bounds));
+    Equal(false, new CpuPair(61, 85).Fits(bounds));
+    Equal(false, new CpuPair(90, 85).Fits(bounds));
+    Equal(false, new CpuPair(60, 168).Fits(bounds));
+    Equal(false, new CpuPair(60, 85).Fits(new(null, null)));
+    Equal(false, new CpuPair(60, 85).Fits(new(new(60, 70, 50, 115, 0), bounds.Pl2)));
+    return Task.CompletedTask;
+});
+await Test("CPU presets add, rename, change, and delete without changing preferences", () =>
+{
+    var temp = Directory.CreateTempSubdirectory("cpu-presets-");
+    try
+    {
+        var saved = new CpuPresets(temp.FullName);
+        var first = new CpuPair(60, 85);
+        saved.Save(null, "日常", first);
+        saved.Save(null, "工作", new(70, 95));
+        Reject(() => saved.Save(null, " 工作 ", first));
+        Reject(() => saved.Save(null, "  ", first));
+        Reject(() => saved.Save("日常", "工作", first));
+        saved.Save("日常", "节能", new(54, 75));
+        saved.Save("工作", "工作", new(64, 96));
+        var other = new CpuPresets(temp.FullName);
+        Equal(new CpuPair(54, 75), other.Load()[0].Limits);
+        Equal("节能", other.Load()[0].Name);
+        Equal(new CpuPair(64, 96), other.Load()[1].Limits);
+        other.Delete("工作");
+        Equal("节能", saved.Load().Single().Name);
+        var file = Directory.GetFiles(temp.FullName, "*.json", SearchOption.AllDirectories).Single();
+        File.WriteAllText(file, "{");
+        Reject(() => saved.Save(null, "new", first));
+        Equal("{", File.ReadAllText(file));
+    }
+    finally { temp.Delete(true); }
+    return Task.CompletedTask;
+});
+await Test("CPU trial requests require AC, custom, expected values and correct source", () =>
+{
+    var before = new CpuPair(60, 85);
+    var after = new CpuPair(59, 84);
+    var limits = new Tuning(new(60, 70, 50, 115, 1), new(85, 119, 60, 167, 1));
+    var plan = new CpuChange("edit", before, after);
+    Reject(() => plan.Validate(active, limits));
+    var custom = active with { Power = "custom", SupportsCustom = true };
+    plan.Validate(custom, limits);
+    Reject(() => plan.Validate(custom with { Ac = false }, limits));
+    Reject(() => (plan with { Source = "x" }).Validate(custom, limits));
+    Reject(() => (plan with { Original = new(61, 85) }).Validate(custom, limits));
+    Reject(() => (plan with { Target = before }).Validate(custom, limits));
+    (plan with { Source = "pending", Target = before }).Validate(custom, limits);
+    return Task.CompletedTask;
+});
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

@@ -72,7 +72,7 @@ public sealed partial class MainWindow
         var layout = GridOf("92,*", "44,*");
         var title = GridOf("Auto,*,Auto,46,46,46");
         Grid.SetColumnSpan(title, 2);
-        var caption = Text("Lenovo Legion Toolkit   0.2.0", 14);
+        var caption = Text("Lenovo Legion Toolkit   0.3.0", 14);
         caption.Margin = new Thickness(16, 0);
         Place(title, caption);
         var drag = new Border { Background = Brushes.Transparent };

@@ -16,7 +16,7 @@ public static class DesktopBus
         using var process = Process.Start(info) ?? throw new InvalidOperationException("系统服务无法启动");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args.Contains("org.legionlinux.Toolkit") ? 80 : 12));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(args.Contains("org.legionlinux.Toolkit") || args.Contains("backup") ? 80 : 12));
         try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {

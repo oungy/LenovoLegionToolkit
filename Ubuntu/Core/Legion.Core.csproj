@@ -3,5 +3,6 @@
     <Compile Include="../../LenovoLegionToolkit.Lib/Features/IFeature.cs" Link="Features/IFeature.cs" />
     <EmbeddedResource Include="../../LenovoLegionToolkit.Lib/Resources/Resource.zh-hans.resx" LogicalName="LLT.zh.resources" WithCulture="false" />
     <None Include="../Platform/display.py" Link="display.py" CopyToOutputDirectory="PreserveNewest" Condition="Exists('../Platform/display.py')" />
+    <None Include="../Platform/cpu_client.py" Link="cpu_client.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

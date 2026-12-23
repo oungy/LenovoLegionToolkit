@@ -47,4 +47,26 @@
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
   </action>
+  <action id="org.legionlinux.toolkit.cpu">
+    <description>Adjust Lenovo CPU power limits</description>
+    <description xml:lang="zh_CN">调整联想 CPU 功耗限制</description>
+    <message>Authorize a CPU power limit trial or recovery.</message>
+    <message xml:lang="zh_CN">即将试用或恢复 CPU 功耗限制。请核对应用中的功耗值并保持接电。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.backup">
+    <description>Back up Lenovo CPU power limits</description>
+    <description xml:lang="zh_CN">备份联想 CPU 功耗限制</description>
+    <message>Authorize saving a CPU power limit backup.</message>
+    <message xml:lang="zh_CN">保存当前 CPU 参数到手动备份。此操作不会修改功耗。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

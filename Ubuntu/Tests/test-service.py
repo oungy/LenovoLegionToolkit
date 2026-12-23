@@ -1,4 +1,5 @@
 """Run through a private bus. Replace the physical write function with a recorder."""
+import json
 import os
 import subprocess
 import sys
@@ -13,6 +14,8 @@ from gi.repository import GLib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Platform'))
 import service
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_cpu import fixture
 
 AUTH = 'org.freedesktop.PolicyKit1'
 A_PATH = '/org/freedesktop/PolicyKit1/Authority'
@@ -24,7 +27,10 @@ class Policy(dbus.service.Object):
     def CheckAuthorization(self, subject, action, details, flags, cancellation):
         assert subject[0] == "system-bus-name" and subject[1]["name"].startswith(':')
         assert flags == 1 and not details
-        return (action in ('org.legionlinux.toolkit.charge', 'org.legionlinux.toolkit.usb', 'org.legionlinux.toolkit.custom'), False, {})
+        if self.deny.exists():
+            return False, False, {}
+        allowed = ('cpu', 'backup', 'charge', 'usb', 'custom')
+        return (action in {'org.legionlinux.toolkit.' + op for op in allowed}, False, {})
 
 
 def server(kind, log):
@@ -33,12 +39,15 @@ def server(kind, log):
     loop = GLib.MainLoop()
     if kind == 'mock-policy':
         instance = Policy(dbus.service.BusName(AUTH, bus=bus), A_PATH)
+        instance.deny = Path(log).with_name('deny')
     else:
         def record(root, name, value):
             with open(log, 'a') as stream:
                 print(name, value, file=stream)
         service.write_value = record
-        instance = service.Switches(bus, loop)
+        root = Path(log).parent
+        service.TRIAL_MS = 900
+        instance = service.Switches(bus, loop, service.CpuPower(root / 'sys', root / 'state'))
     assert instance
     loop.run()
 
@@ -48,6 +57,10 @@ def test():
     with tempfile.TemporaryDirectory() as tmp:
         log = Path(tmp) / "writes"
         children = []
+        root = Path(tmp) / 'sys'
+        fixture(root)
+        def observed():
+            return tuple(int(f.read_text()) for f in sorted(root.rglob('current_value')))
         try:
             for kind in ['mock-policy', 'helper']:
                 children.append(subprocess.Popen([sys.executable, '-IB', __file__, kind, log]))
@@ -68,6 +81,57 @@ def test():
                 assert e.get_dbus_name().endswith(".Denied")
             assert log.read_text().splitlines() == ["charge Long_Life", "usb 1", "custom 1", "custom 0"]
             print("PASS: private D-Bus helper and policy check, four authorized, one denied")
+            deny = log.with_name('deny')
+            deny.touch()
+            for blocked in (lambda: ctrl.SaveCpuBackup(60, 85),
+                            lambda: ctrl.BeginCpuTrial('edit', 60, 85, 59, 84)):
+                try:
+                    blocked()
+                    raise AssertionError('unauthorized CPU operation')
+                except dbus.DBusException as e:
+                    assert e.get_dbus_name().endswith('.Denied')
+            assert observed() == (60, 85) and json.loads(ctrl.GetCpuBackups()) == {}
+            deny.unlink()
+            print('PASS: CPU backup and adjustment both denied without authorization')
+            ctrl.SaveCpuBackup(60, 85)
+            assert observed() == (60, 85)
+            assert ctrl.BeginCpuTrial('edit', 60, 85, 59, 84)
+            assert observed() == (59, 84)
+            stranger = dbus.SessionBus(private=True)
+            other = dbus.Interface(stranger.get_object(service.BUS, service.PATH), service.BUS)
+            try:
+                other.FinishCpuTrial(True)
+                raise AssertionError('confirmed from a different connection')
+            except dbus.DBusException as e:
+                assert e.get_dbus_name().endswith('.Denied')
+            ctrl.FinishCpuTrial(True)
+            assert observed() == (59, 84)
+            ctrl.BeginCpuTrial('previous', 59, 84, 60, 85)
+            ctrl.FinishCpuTrial(True)
+            assert observed() == (60, 85)
+            other.BeginCpuTrial('edit', 60, 85, 58, 84)
+            stranger.close()
+            time.sleep(.4)
+            assert observed() == (60, 85)
+            ctrl.BeginCpuTrial('edit', 60, 85, 58, 83)
+            time.sleep(1.2)
+            assert observed() == (60, 85)
+            assert 'pending' not in ctrl.GetCpuBackups()
+            client = Path(service.__file__).with_name('cpu_client.py')
+            def run(*args, reply=''):
+                return subprocess.run([sys.executable, '-IB', client, *args],
+                    env=dict(os.environ, DBUS_SYSTEM_BUS_ADDRESS=os.environ['DBUS_SESSION_BUS_ADDRESS']),
+                    input=reply, text=True, capture_output=True, timeout=6, check=True).stdout
+            run('backup', '60', '85')
+            assert json.loads(run('list'))['manual']['pl1'] == 60
+            assert run('edit', '60', '85', '59', '84') == 'trial\nreverted\n'
+            assert observed() == (60, 85)
+            assert run('edit', '60', '85', '59', '84', reply='keep\n') == 'trial\nkept\n'
+            assert observed() == (59, 84)
+            assert run('manual', '59', '84', '60', '85', reply='keep\n') == 'trial\nkept\n'
+            assert observed() == (60, 85)
+            print('PASS: CPU client end-to-end on isolated bus with disposable attributes')
+            print('PASS: protected CPU backup, trial owner, confirm, restore, disconnect and timeout')
         finally:
             for child in children:
                 child.terminate()
