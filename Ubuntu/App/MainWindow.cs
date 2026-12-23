@@ -72,6 +72,7 @@ public sealed partial class MainWindow : Window
         };
         Opened += (_, _) => _ = Poll(true);
         Activated += (_, _) => _ = Poll(true);
+        _monitorTimer.Tick += (_, _) => _ = SampleCpu();
         _timer.Tick += (_, _) => _ = Poll(false);
         _events = new DeviceEvents(() =>
         {
@@ -99,6 +100,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateActivity()
     {
+        UpdateMonitor();
         if (!DashboardActive)
         {
             _data = null;
@@ -112,6 +114,7 @@ public sealed partial class MainWindow : Window
     {
         Quitting = true;
         _timer.Stop();
+        UpdateMonitor();
         _events.Dispose();
         _popup?.Dismiss();
         _telemetry.Dispose();

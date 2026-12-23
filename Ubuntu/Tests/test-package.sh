@@ -23,12 +23,16 @@ import configparser
 import shlex
 policy = ET.parse('usr/share/polkit-1/actions/org.legionlinux.toolkit.policy')
 actions = policy.findall('action')
-assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock', 'custom', 'cpu', 'backup')}
+assert {a.get('id') for a in actions} == {'org.legionlinux.toolkit.' + n for n in ('charge', 'usb', 'fnlock', 'custom', 'cpu', 'backup', 'monitor')}
 for a in actions:
     if a.get('id').endswith(('.cpu', '.backup')):
         assert a.findtext('defaults/allow_active') == 'auth_admin'
     assert a.findtext('defaults/allow_inactive') == 'no'
-    assert a.findtext('defaults/allow_active') in ('auth_admin_keep', 'auth_admin')
+    assert a.findtext('defaults/allow_any') == 'no'
+    if a.get('id').endswith('.monitor'):
+        assert a.findtext('defaults/allow_active') == 'yes'
+    else:
+        assert a.findtext('defaults/allow_active') in ('auth_admin_keep', 'auth_admin')
 conf = ET.parse('usr/share/dbus-1/system.d/org.legionlinux.Toolkit.conf')
 assert conf.find("policy[@user='root']/allow").get('own') == 'org.legionlinux.Toolkit'
 service = configparser.ConfigParser()

@@ -16,6 +16,9 @@ def check(executable):
     with tempfile.TemporaryDirectory() as folder:
         env = dict(os.environ, XDG_CONFIG_HOME=folder + '/config', XDG_CACHE_HOME=folder + '/cache',
                    XDG_DATA_HOME=folder + '/data')
+        presets = Path(folder) / 'config/legion-toolkit/cpu-presets.json'
+        presets.parent.mkdir(parents=True)
+        presets.write_text('[{"Name":"Daily","Limits":{"Pl1":60,"Pl2":85}}]')
         with subprocess.Popen([executable, '--minimized'], env=env,
                               stderr=subprocess.PIPE, text=True) as app:
             try:
@@ -35,6 +38,10 @@ def check(executable):
                 menu = dbus.Interface(bus.get_object(owner, path, introspect=False), 'com.canonical.dbusmenu')
                 _, layout = menu.GetLayout(dbus.Int32(0), dbus.Int32(-1), dbus.Array([], signature='s'))
                 quit_id = next(row[0] for row in layout[2] if row[1].get('label') == '退出')
+                submenu = next((row for row in layout[2] if row[1].get('label') == '自定义预设'), None)
+                assert submenu, 'missing quick preset menu'
+                assert any('Daily' in row[1].get('label', '') and '60 W' in row[1].get('label', '')
+                           for row in submenu[2]), 'missing preset or limits'
                 time.sleep(.75)  # Allow input method and other desktop subscriptions to connect.
                 libraries = Path(f'/proc/{app.pid}/maps').read_text()
                 assert 'libnvidia-ml.so' not in libraries, 'tray started NVML'

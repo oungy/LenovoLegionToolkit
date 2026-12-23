@@ -4,6 +4,7 @@ namespace Legion;
 
 public static class Monitoring
 {
+    public static bool Custom(bool visible, bool minimized, int page) => visible && !minimized && page == 5;
     public static bool Dashboard(bool visible, bool minimized, int page) => visible && !minimized && page == 0;
     public static int Interval(bool shown, bool hasEvents, bool dashboard) =>
         !hasEvents || dashboard ? 2 : shown ? 5 : 90;

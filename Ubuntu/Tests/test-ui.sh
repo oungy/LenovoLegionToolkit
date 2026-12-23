@@ -12,6 +12,7 @@ tmp=$(mktemp -d)
 export XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache" XDG_DATA_HOME="$tmp/data"
 export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" GDK_BACKEND=x11
 unset WAYLAND_DISPLAY
+export NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory GIO_USE_VFS=local
 mkdir -p "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME"
 python3 -I "$(dirname "$0")/fake_mutter.py" >"$tmp/writes" &
 peer=$!
@@ -32,7 +33,7 @@ t=json.load(sys.stdin)["tuning"]
 assert all(v and v["current"] and v["minimum"] < v["current"] <= v["maximum"] and
            v["increment"] == 1 for v in (t["pl1"], t["pl2"]))
 assert t["pl1"]["current"] < t["pl2"]["current"]'; then
-    click 1005 286
+    click 1005 370
     click 1152 152
     dialog=$(timeout 3 xdotool search --sync --onlyvisible --name '^Legion Toolkit ' | head -1)
     xdotool windowfocus "$dialog"
@@ -40,7 +41,7 @@ assert t["pl1"]["current"] < t["pl2"]["current"]'; then
     xdotool type 'Test'
     xdotool mousemove --window "$dialog" 448 172 click 1
     sleep .55
-    click 1004 380
+    click 1004 463
     click 1152 152
     dialog=$(timeout 3 xdotool search --sync --onlyvisible --name '^Legion Toolkit ' | head -1)
     xdotool mousemove --window "$dialog" 445 174 click 1
@@ -51,6 +52,40 @@ a,b=json.load(open(sys.argv[1]))
 assert a["Name"]=="Test" and b["Name"]!="Test"
 assert a["Limits"]["Pl2"]==b["Limits"]["Pl2"]+1' "$XDG_CONFIG_HOME/legion-toolkit/cpu-presets.json"
     echo 'PASS: two independent CPU presets saved locally'
+    choose_archive() {
+        local picker
+        picker=$(timeout 5 xdotool search --sync --onlyvisible --name 'CPU' | head -1)
+        xdotool windowfocus "$picker"
+        xdotool key "$1"
+        sleep .35
+        xdotool type --delay 5 -- "$tmp/test-presets.json"
+        sleep .55
+        xdotool key Return
+        sleep .75
+    }
+    click 743 153
+    click 724 222
+    choose_archive ctrl+a
+    python3 - "$tmp/test-presets.json" <<'PYARCHIVE'
+import json,sys
+from pathlib import Path
+p=Path(sys.argv[1])
+data=json.loads(p.read_text())
+assert data["model"]=="83DG" and len(data["presets"])==2
+data["presets"][0]["name"]="Imported"
+p.write_text(json.dumps(data))
+PYARCHIVE
+    click 665 150
+    choose_archive ctrl+l
+    dialog=$(timeout 3 xdotool search --sync --onlyvisible --name '^Legion Toolkit ' | head -1)
+    height=$(xdotool getwindowgeometry --shell "$dialog" | sed -n 's/^HEIGHT=//p')
+    xdotool mousemove --window "$dialog" 446 "$((height-42))" click 1
+    sleep .65
+    python3 -c '
+import sys,json
+presets=json.load(open(sys.argv[1]))
+assert len(presets)==3 and presets[-1]["Name"]=="Imported"' "$XDG_CONFIG_HOME/legion-toolkit/cpu-presets.json"
+    echo 'PASS: export, import preview and duplicate skipping via file chooser'
 fi
 click 42 670
 click 1165 165
@@ -75,7 +110,7 @@ if [[ -s "$tmp/writes" ]];then
     cat "$tmp/writes"
     exit 1
 fi
-click 1090 450
+click 1090 440
 sleep 1
 cat "$tmp/writes"
 test "$(grep -c '^SetBacklight' "$tmp/writes")" -eq 1

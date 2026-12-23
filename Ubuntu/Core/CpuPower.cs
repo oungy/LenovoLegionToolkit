@@ -38,7 +38,7 @@ public sealed class CpuPresets(string config)
         catch (JsonException) { throw new InvalidOperationException("预设文件损坏，已保留原文件"); }
     }
 
-    private static bool ValidName(string? name) =>
+    internal static bool ValidName(string? name) =>
         !string.IsNullOrWhiteSpace(name) && name.Length <= 32 && !name.Any(char.IsControl);
 
     public void Save(string? original, string name, CpuPair limits)
@@ -55,6 +55,26 @@ public sealed class CpuPresets(string config)
             if (index < 0) throw new InvalidOperationException("预设已变更，请重新加载");
             records[index] = new(name, limits);
         }
+        Preferences.SaveFile(_path, JsonSerializer.Serialize(records));
+    }
+
+    public void WriteArchive(string destination, string json)
+    {
+        var full = Path.GetFullPath(destination);
+        if (full == _path || full == Path.Combine(Path.GetDirectoryName(_path)!, "settings.json"))
+            throw new InvalidOperationException("请选择应用配置以外的导出文件");
+        Preferences.SaveFile(full, json);
+    }
+
+    public void Import(PresetImport plan, Tuning? bounds)
+    {
+        var records = Load();
+        if (!records.SequenceEqual(plan.Before))
+            throw new InvalidOperationException("预设列表已变化，请重新导入");
+        PresetArchive.Validate(plan.Added, bounds);
+        if (plan.Added.Any(p => records.Any(r => r.Name.Equals(p.Name, StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidOperationException("存在同名预设，请重新导入");
+        records.AddRange(plan.Added);
         Preferences.SaveFile(_path, JsonSerializer.Serialize(records));
     }
 

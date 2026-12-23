@@ -38,6 +38,8 @@ public sealed partial class MainWindow
             group.Children.Add(Compare("短时功耗限制  ·  PL2", change.Original.Pl2, change.Target.Pl2));
             body.Children.Add(Box(group));
         }
+        var live = Text("", 14, true);
+        if (trial) body.Children.Add(live);
         body.Children.Add(Detail(description, 14));
         if (input != null)
         {
@@ -64,6 +66,7 @@ public sealed partial class MainWindow
             long deadline = Environment.TickCount64 + 29_000;
             void Tick()
             {
+                live.Text = LiveSummary();
                 var left = (deadline - Environment.TickCount64 + 999) / 1000;
                 if (left <= 0) dialog.Close(false);
                 else cancel.Content = $"立即恢复 ({left})";
@@ -87,6 +90,7 @@ public sealed partial class MainWindow
             {
                 if (!await Prompt("删除预设", $"删除“{original}”？当前硬件参数和备份将保持不变。", "删除")) return;
                 _presets.Delete(original);
+                PresetsChanged?.Invoke();
                 _selected = null;
                 Build();
                 Notice("已删除预设");
@@ -104,6 +108,7 @@ public sealed partial class MainWindow
                 name = input.Text?.Trim() ?? "";
             }
             _presets.Save(original, name, pair);
+            PresetsChanged?.Invoke();
             _selected = name;
             Build();
             Notice("已保存预设，硬件参数未改变");

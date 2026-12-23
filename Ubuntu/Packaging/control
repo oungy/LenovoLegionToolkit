@@ -1,5 +1,5 @@
 Package: legion-toolkit
-Version: 0.3.0
+Version: 0.4.0
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -12,3 +12,4 @@ Description: Lenovo Legion Toolkit for the Y7000P IRX9 on Ubuntu
  Uses existing kernel drivers. Includes a D-Bus activated, polkit
  protected helper for charging mode, Fn lock, powered USB,
  Lenovo firmware profiles and reversible CPU power limit trials.
+ Includes package power monitoring and portable CPU presets.

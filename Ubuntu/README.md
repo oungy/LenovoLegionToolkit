@@ -1,19 +1,19 @@
 # Lenovo Legion Toolkit for Ubuntu
 
-针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.3.0**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
+针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.4.0**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
 
 ## 安装与启动
 
 有本地 deb 文件时，在文件所在目录运行以下命令。请先检查 APT 列出的软件包变动。主程序内置 .NET 运行时，使用系统自带的 Lenovo 驱动。
 
 ```bash
-sudo apt install ./legion-toolkit_0.3.0_amd64.deb
+sudo apt install ./legion-toolkit_0.4.0_amd64.deb
 legion-toolkit
 ```
 
 也可以从应用列表打开 **Lenovo Legion Toolkit**。用普通用户启动。可用 `legion-toolkit --status` 查看当前状态的 JSON，`legion-toolkit --minimized` 启动到托盘。重复启动会打开已有窗口。若当前桌面没有托盘，应用会显示主窗口。
 
-安装包包含六个按需授权的操作。切换充电模式、USB 持续供电、Fn 锁定、自定义档位、保存手动备份或调整 CPU 限制时，系统可能要求管理员验证。授权由 polkit 分项管理。D-Bus 服务仅接受固定选项，检查机型，只写对应的 sysfs 属性，空闲约 45 秒后退出。图形界面不要求以 root 身份运行。安装包不会替换内核驱动、改 BIOS 或调整 Secure Boot。
+安装包包含六项需管理员授权的操作和一项只读监控服务。切换充电模式、USB 持续供电、Fn 锁定、自定义档位、保存手动备份或调整 CPU 限制时，系统可能要求管理员验证。授权由 polkit 分项管理。D-Bus 服务仅接受固定选项，检查机型，只写对应的 sysfs 属性，空闲约 45 秒后退出。图形界面不要求以 root 身份运行。安装包不会替换内核驱动、改 BIOS 或调整 Secure Boot。
 
 ## 日常使用
 
@@ -34,6 +34,20 @@ legion-toolkit
 保持应用运行即可跟随 Fn + Q、系统面板和应用自身引起的实际档位变化。默认在主屏工作区底部居中显示 1 秒，连续切换会更新同一个浮窗。可在“设置 → 性能模式提示”改用系统通知或关闭提示。升级后浮窗默认启用，旧版的系统通知不会与浮窗重复显示。关闭“关闭时最小化到托盘”后，点关闭按钮会退出应用。
 
 程序通过 libudev 监听外接电源和平台档位，收到事件后回读设备。托盘或最小化时暂停仪表盘和 NVIDIA 采样，每 90 秒校准一次供电和档位，事件源不可用时退回 2 秒轮询。界面使用软件渲染以避免在后台保留独显 GLX 上下文。插拔电源时各项规则并行执行，应用不会把自定义档位加入自动切换循环。
+
+### 自定义页实时监控
+
+打开自定义页可查看 CPU 封装平均功耗、封装温度、平均频率、使用率和单路风扇转速。每 2 秒采样一次，小图展示最近一分钟内的趋势。确认试用的倒计时窗口也会更新关键读数。切到其他页面、最小化或隐藏窗口时会停止这组采样并清空曲线。
+
+只读服务从 [Linux powercap](https://docs.kernel.org/power/powercap/powercap.html) 的 Intel RAPL package-0 取得能量差，以实际采样间隔换算成瓦数。该值反映 CPU 封装在这段时间内的平均功耗，不代表整机功耗。应用仅能从本机活动会话请求限频、取整后的瓦数，原始计数器的系统权限不变。初次采样、读数缺失或间隔过长时显示横线。
+
+### 预设导入、导出与快捷切换
+
+- 在自定义页点击“导出”，可保存已选预设或全部已保存预设。未保存的草稿不参与导出。文件仅包含格式标识、版本、机型、预设名称和 PL1 / PL2，不包含用户配置、系统备份或设备序列号。
+- 点击“导入”选择本版的 JSON 文件，或 v0.3.0 的本地 `cpu-presets.json`。一次支持 1 到 256 套，文件不超过 256 KiB。程序检查格式、机型、名称、范围和步进，整份通过后才显示预览。取消不会保存。与已有记录重名同值的预设会跳过，重名异值会加序号另存。导入不会切换档位或修改硬件。
+- 主页底部可选择预设并点击“切换预设”。托盘“自定义预设”子菜单列出已保存的名称和数值。没有预设时，先使用“管理预设”新增或导入。
+- 快捷操作需要接电。当前档位不在自定义模式时，先询问是否切档，再按实际读数判断差异。仅在目标与回读不一致时进入下述独立的功耗确认与试用流程。取消功耗确认会保留先前已确认的档位切换。
+- 切档时固件可能更新功耗上限。回到自定义模式时，请核对参数下方的“当前”读数。草稿和磁盘上的预设不会被自动写回。
 
 ### 自定义模式与 CPU 预设
 
@@ -61,7 +75,7 @@ dotnet run --project Ubuntu/App
 bash Ubuntu/Packaging/build-deb.sh
 ```
 
-生成的包位于 `outputs/legion-toolkit_0.3.0_amd64.deb`。编译与打包均使用普通用户，不会安装服务。
+生成的包位于 `outputs/legion-toolkit_0.4.0_amd64.deb`。编译与打包均使用普通用户，不会安装服务。
 
 ## 验证
 
@@ -71,10 +85,11 @@ bash Ubuntu/Packaging/build-deb.sh
 dotnet run --project Ubuntu/Tests
 python3 -IB Ubuntu/Tests/test_platform.py
 python3 -IB Ubuntu/Tests/test_cpu.py
+python3 -IB Ubuntu/Tests/test_energy.py
 python3 -IB Ubuntu/Tests/test-service.py
 dotnet build Ubuntu/App
 bash Ubuntu/Tests/test-ui.sh "$PWD/Ubuntu/App/bin/Debug/net10.0/legion-toolkit"
-bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.3.0_amd64.deb
+bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.4.0_amd64.deb
 ```
 
 登录本机 GNOME 后，可以对已安装的程序做只读验证。

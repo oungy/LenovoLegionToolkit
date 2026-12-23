@@ -40,11 +40,20 @@ public sealed class Telemetry : IDisposable
             line => line.Split(':')[0], line => long.Parse(line.Split(' ', StringSplitOptions.RemoveEmptyEntries)[1]));
         var total = mem["MemTotal"] / 1048576d;
         var free = mem["MemAvailable"] / 1048576d;
-        var freqs = Folders("/sys/devices/system/cpu/cpufreq", "policy*")
-            .Select(p => Number(p, "scaling_cur_freq")).Average();
-        return new Vitals(Usage(), Number(hw["coretemp"].FirstOrDefault(), "temp1_input") / 1000d,
-            freqs / 1e6, Number(hw["acpi_fan"].FirstOrDefault(), "fan1_input"), total, total - free,
+        var cpu = ReadCpu(hw, null);
+        return new Vitals(cpu.Usage, cpu.Celsius, cpu.GHz, cpu.Rpm, total, total - free,
             hw["nvme"].Select(p => Number(p, "temp1_input") / 1000d).ToArray(), _nvidia.Read());
+    }
+
+    public CpuSample ReadCpu(double? watts) => ReadCpu(
+        Folders("/sys/class/hwmon", "hwmon*").Order().ToLookup(p => Text(p, "name")), watts);
+
+    private CpuSample ReadCpu(ILookup<string?, string> hw, double? watts)
+    {
+        var frequency = Folders("/sys/devices/system/cpu/cpufreq", "policy*")
+            .Select(p => Number(p, "scaling_cur_freq")).Average();
+        return new(Environment.TickCount64, watts, Number(hw["coretemp"].FirstOrDefault(), "temp1_input") / 1000d,
+            frequency / 1e6, Number(hw["acpi_fan"].FirstOrDefault(), "fan1_input"), Usage());
     }
 
     public void Dispose()

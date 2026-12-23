@@ -93,6 +93,7 @@ public sealed partial class MainWindow
         });
         page.Children.Add(top);
         page.Children.Add(PresetRow());
+        page.Children.Add(MonitorStrip());
         var heading = GridOf("*,Auto");
         heading.Margin = new Thickness(0, 7, 0, 0);
         Place(heading, Text("CPU 功耗限制", 18, true));
@@ -180,7 +181,9 @@ public sealed partial class MainWindow
             description.Text = preset == null ? "将当前草稿另存为预设。切换预设不会写入硬件。" :
                 $"已保存　{preset.Limits}" + (preset.Limits != _draft ? "　·　草稿已修改" : "");
         });
-        return CpuRow("tune", "功耗预设", description, Line(combo, edit, remove, add));
+        var import = ActionButton("导入", () => _ = ImportPresets());
+        return CpuRow("tune", "功耗预设", description,
+            Line(import, ExportButton(items.Count > 0), combo, edit, remove, add));
     }
 
     private Border CpuRow(string icon, string name, TextBlock description, Control controls)

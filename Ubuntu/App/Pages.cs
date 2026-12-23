@@ -98,7 +98,7 @@ public sealed partial class MainWindow
             Divider(),
             Metric("SSD 1 温度", () => Num(_data?.Disks.ElementAtOrDefault(0), " °C")),
             Metric("SSD 2 温度", () => Num(_data?.Disks.ElementAtOrDefault(1), " °C")));
-        var root = Stack(19);
+        var root = Stack(10);
         root.Children.Add(Pair(Pair(cpu, gpu, 10), Pair(battery, memory, 10), 10));
         var left = Section("电源");
         left.Children.Add(Row("power", "性能模式", "切换性能与散热策略，也可按 Fn + Q。", Select(Feature.Power)));
@@ -112,6 +112,7 @@ public sealed partial class MainWindow
             Live(() => _data?.Gpu?.Frequency is uint freq ? freq + " MHz" : "暂无数据")));
         right.Children.Add(Row("lock", "Fn 锁定", "切换 F1–F12 和多媒体按键的默认行为。", Switch(Feature.FnLock)));
         root.Children.Add(Pair(left, right));
+        root.Children.Add(HomePresets());
         return root;
     }
 
@@ -236,7 +237,7 @@ public sealed partial class MainWindow
         var page = Section("关于");
         var info = Stack();
         info.Children.Add(Text("Lenovo Legion Toolkit", 23, true));
-        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.3.0  ·  GPLv3", 15));
+        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.4.0  ·  GPLv3", 15));
         info.Children.Add(Divider());
         info.Children.Add(Metric("机型", () => $"{_hardware.Product}  ({_hardware.Model})"));
         info.Children.Add(Metric("BIOS", () => _hardware.Bios ?? "—"));

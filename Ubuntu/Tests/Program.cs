@@ -429,5 +429,81 @@ await Test("CPU trial requests require AC, custom, expected values and correct s
     (plan with { Source = "pending", Target = before }).Validate(custom, limits);
     return Task.CompletedTask;
 });
+var cpuBounds = new Tuning(new(60, 70, 50, 115, 1), new(85, 119, 60, 167, 1));
+CpuPreset[] examples = [new("日常", new(60, 85)), new("Quiet", new(55, 71))];
+await Test("preset archive round trip, including v0.3, and no machine/user data", () =>
+{
+    var json = PresetArchive.Export(examples, cpuBounds);
+    Equal(false, json.Contains("serial") || json.Contains("backup") || json.Contains("username"));
+    Equal(true, examples.SequenceEqual(PresetArchive.Parse(json, cpuBounds)));
+    var legacy = """[{"Name":"日常","Limits":{"Pl1":60,"Pl2":85}}]""";
+    Equal(examples[0], PresetArchive.Parse(legacy, cpuBounds).Single());
+    return Task.CompletedTask;
+});
+await Test("reject entire archive on bad schema, duplicate names, wrong limits or foreign machine", () =>
+{
+    var json = PresetArchive.Export(examples, cpuBounds);
+    foreach (string bad in new[] { "{}", "[]", "{", new string(' ', 300000) + json,
+        json.Replace("83DG", "XYZ"), json.Replace("71", "40"),
+        json.Replace("\"version\": 1", "\"version\": 2"),
+        json.Replace("\"pl1\": 55", "\"pl1\": 55,\"extra\": true"),
+        json.Replace("\"pl1\": 55", "\"pl1\": 55,\"pl1\": 58"),
+        json.Replace("Quiet", "日常"), json.Replace("Quiet", "   ") })
+        Reject(() => PresetArchive.Parse(bad, cpuBounds));
+    Reject(() => PresetArchive.Parse(json, new(null, null)));
+    Reject(() => PresetArchive.Parse(json, cpuBounds with { Pl1 = new(60, 70, 50, 115, 2) }));
+    return Task.CompletedTask;
+});
+await Test("import preview never overwrites, repeat imports are idempotent, stale preview refused", () =>
+{
+    var tmp = Directory.CreateTempSubdirectory("legion-import-");
+    try
+    {
+        var saved = new CpuPresets(tmp.FullName);
+        saved.Save(null, "日常", new(59, 84));
+        var ownFile = Path.Combine(tmp.FullName, "legion-toolkit", "cpu-presets.json");
+        Reject(() => saved.WriteArchive(ownFile, "{}"));
+        Reject(() => saved.WriteArchive(Path.Combine(tmp.FullName, "legion-toolkit", "settings.json"), "{}"));
+        var plan = PresetArchive.Preview(saved.Load(), examples);
+        Equal("日常 (2)", plan.Added.First().Name);
+        Equal(1, saved.Load().Count);
+        saved.Import(plan, cpuBounds);
+        Equal(3, saved.Load().Count);
+        Equal(new CpuPair(59, 84), saved.Load().First().Limits);
+        Equal(0, PresetArchive.Preview(saved.Load(), examples).Added.Count);
+        Reject(() => saved.Import(plan, cpuBounds));
+        Equal(3, saved.Load().Count);
+    }
+    finally { tmp.Delete(true); }
+    return Task.CompletedTask;
+});
+await Test("quick selection refuses invalid or stale data, lost AC and interrupted transactions", () =>
+{
+    var custom = active with { Power = "custom", SupportsCustom = true };
+    Equal(QuickAction.Trial, QuickPreset.Check(custom, cpuBounds, examples[1], examples, false));
+    Equal(QuickAction.Matched, QuickPreset.Check(custom, cpuBounds, examples[0], examples, false));
+    Equal(QuickAction.Switch, QuickPreset.Check(custom with { Power = "balanced" }, cpuBounds, examples[0], examples, false));
+    Reject(() => QuickPreset.Check(custom with { Ac = false }, cpuBounds, examples[1], examples, false));
+    Reject(() => QuickPreset.Check(custom, cpuBounds, examples[1], examples, true));
+    Reject(() => QuickPreset.Check(custom, cpuBounds, examples[1], [examples[0]], false));
+    Reject(() => QuickPreset.Check(custom, new(null, null), examples[0], examples, false));
+    return Task.CompletedTask;
+});
+await Test("custom monitoring is visible-only, bounded and discards samples after a gap", () =>
+{
+    Equal(false, Monitoring.Custom(false, false, 5));
+    Equal(false, Monitoring.Custom(true, true, 5));
+    Equal(false, Monitoring.Custom(true, false, 0));
+    Equal(true, Monitoring.Custom(true, false, 5));
+    var trend = new CpuTrend();
+    for (int n = 0; n <= 40; n++)
+        trend.Add(new(n * 2000, n, 50, 2.4, 1700, 30));
+    Equal(30, trend.Samples.Count);
+    Equal(11d, trend.Samples[0].Watts);
+    trend.Add(new(120000, null, 60, 2.5, 1900, 20));
+    Equal(1, trend.Samples.Count);
+    Equal<double?>(null, trend.Samples[0].Watts);
+    return Task.CompletedTask;
+});
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

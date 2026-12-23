@@ -26,10 +26,10 @@ class Policy(dbus.service.Object):
                          out_signature='(bba{ss})')
     def CheckAuthorization(self, subject, action, details, flags, cancellation):
         assert subject[0] == "system-bus-name" and subject[1]["name"].startswith(':')
-        assert flags == 1 and not details
+        assert flags == (0 if action.endswith(".monitor") else 1) and not details
         if self.deny.exists():
             return False, False, {}
-        allowed = ('cpu', 'backup', 'charge', 'usb', 'custom')
+        allowed = ('monitor', 'cpu', 'backup', 'charge', 'usb', 'custom')
         return (action in {'org.legionlinux.toolkit.' + op for op in allowed}, False, {})
 
 
@@ -70,6 +70,7 @@ def test():
                 time.sleep(0.04)
             assert bus.name_has_owner(service.BUS)
             ctrl = dbus.Interface(bus.get_object(service.BUS, service.PATH), service.BUS)
+            assert ctrl.GetPackageWatts() == -1.0  # no RAPL in the disposable fixture
             ctrl.SetCharge('Long_Life')
             ctrl.SetUsb(True)
             ctrl.SetCustom(True)
@@ -83,7 +84,7 @@ def test():
             print("PASS: private D-Bus helper and policy check, four authorized, one denied")
             deny = log.with_name('deny')
             deny.touch()
-            for blocked in (lambda: ctrl.SaveCpuBackup(60, 85),
+            for blocked in (ctrl.GetPackageWatts, lambda: ctrl.SaveCpuBackup(60, 85),
                             lambda: ctrl.BeginCpuTrial('edit', 60, 85, 59, 84)):
                 try:
                     blocked()

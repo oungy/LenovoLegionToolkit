@@ -54,6 +54,25 @@ public sealed class App : Application
         foreach (string mode in new[] { "low-power", "balanced", "performance" })
             Item(Mapping.Label(mode), () => window.Request(Feature.Power, mode));
         menu.Items.Add(new NativeMenuItemSeparator());
+        var presetMenu = new NativeMenu();
+        menu.Items.Add(new NativeMenuItem("自定义预设") { Menu = presetMenu });
+        void RefreshPresets()
+        {
+            presetMenu.Items.Clear();
+            foreach (var item in window.SavedPresets())
+            {
+                var shortcut = new NativeMenuItem($"{item.Name}  ·  {item.Limits}");
+                shortcut.Click += (_, _) => { Show(); _ = window.QuickSelect(item); };
+                presetMenu.Items.Add(shortcut);
+            }
+            if (presetMenu.Items.Count > 0) presetMenu.Items.Add(new NativeMenuItemSeparator());
+            var manage = new NativeMenuItem("管理预设…");
+            manage.Click += (_, _) => { Show(); window.OpenPresets(); };
+            presetMenu.Items.Add(manage);
+        }
+        window.PresetsChanged = RefreshPresets;
+        RefreshPresets();
+        menu.Items.Add(new NativeMenuItemSeparator());
         Item("退出", Quit);
         tray.Menu = menu;
         tray.Clicked += (_, _) => Show();

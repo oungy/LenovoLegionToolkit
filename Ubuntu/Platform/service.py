@@ -59,9 +59,43 @@ def write_value(root, name, value):
     path.write_text(value + '\n', encoding='ascii')
 
 
+class PackagePower:
+    """Expose a slow, rounded package average, never raw energy counters."""
+    def __init__(self, root):
+        self.domain = root / 'class/powercap/intel-rapl:0'
+        self.previous = None
+        self.watts = -1.0
+
+    def read(self, now):
+        old = self.previous
+        if old and 0 <= now - old[0] < 1:
+            return self.watts
+        self.previous = None
+        self.watts = -1.0
+        try:
+            if (self.domain / 'name').read_text().strip() != 'package-0':
+                return self.watts
+            maximum = int((self.domain / 'max_energy_range_uj').read_text())
+            current = int((self.domain / 'energy_uj').read_text())
+            if not 0 <= current <= maximum or maximum <= 0:
+                return self.watts
+        except (OSError, ValueError):
+            return self.watts
+        self.previous = (now, current, maximum)
+        if old and old[2] == maximum and 1 <= now - old[0] <= 6:
+            delta = current - old[1]
+            if delta < 0:
+                delta += maximum
+            power = delta / (now - old[0]) / 1_000_000
+            if 0 <= power <= 500:
+                self.watts = round(power, 1)
+        return self.watts
+
+
 class Switches(dbus.service.Object):
     def __init__(self, bus, loop, cpu=None):
         self.cpu = cpu or CpuPower(Path('/sys'), Path('/var/lib/legion-toolkit'))
+        self.energy = PackagePower(self.cpu.root)
         self.owner = None
         self.bus = bus
         self.loop = loop
@@ -80,10 +114,16 @@ class Switches(dbus.service.Object):
         subject = ('system-bus-name', {'name': dbus.String(sender, variant_level=1)})
         ok, _, _ = authority.CheckAuthorization(
             subject, 'org.legionlinux.toolkit.' + operation, dbus.Dictionary({}, signature='ss'),
-            dbus.UInt32(1), '', dbus_interface='org.freedesktop.PolicyKit1.Authority', timeout=65)
+            dbus.UInt32(0 if operation == 'monitor' else 1), '',
+            dbus_interface='org.freedesktop.PolicyKit1.Authority', timeout=65)
         if not ok:
             raise dbus.exceptions.DBusException('未授权', name=BUS + '.Denied')
         self.expire()
+
+    @dbus.service.method(BUS, in_signature='', out_signature='d', sender_keyword='sender')
+    def GetPackageWatts(self, sender=None):
+        self.authorize(sender, 'monitor')
+        return self.energy.read(time.clock_gettime(time.CLOCK_BOOTTIME))
 
     def check_idle(self):
         if self.owner:
