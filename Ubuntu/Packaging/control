@@ -1,5 +1,5 @@
 Package: legion-toolkit
-Version: 0.4.0
+Version: 0.5.0
 Section: utils
 Priority: optional
 Architecture: amd64
@@ -7,9 +7,10 @@ Maintainer: Legion Toolkit Ubuntu contributors <175052914+oungy@users.noreply.gi
 Homepage: https://github.com/oungy/LenovoLegionToolkit
 Depends: libc6, libstdc++6, libgcc-s1, libicu78, libssl3t64, zlib1g, libfontconfig1, libx11-6, libxrandr2, libxext6, libxrender1, libxfixes3, libxi6, libice6, libsm6, libudev1, python3, python3-gi, python3-dbus, polkitd, dbus, systemd, upower, power-profiles-daemon, libnotify-bin, xwayland
 Recommends: fonts-noto-cjk
+Suggests: legion-83dg-dkms
 Description: Lenovo Legion Toolkit for the Y7000P IRX9 on Ubuntu
  Community desktop port for Ubuntu 26.04 GNOME on the 83DG.
- Uses existing kernel drivers. Includes a D-Bus activated, polkit
- protected helper for charging mode, Fn lock, powered USB,
- Lenovo firmware profiles and reversible CPU power limit trials.
- Includes package power monitoring and portable CPU presets.
+ Includes a polkit protected D-Bus service for charging, Fn lock,
+ powered USB, Lenovo profiles, CPU power limits and NVIDIA P0 clock
+ offset trials. The separate NMCN28WW extension adds dual-fan controls
+ and additional CPU and GPU firmware settings.

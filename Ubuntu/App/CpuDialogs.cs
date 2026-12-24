@@ -8,6 +8,34 @@ namespace Legion.Desktop;
 
 public sealed partial class MainWindow
 {
+    private Button DraftNumber(string title, TextBlock display, Func<int?> value, Func<string> range,
+        Func<int, bool> allowed, Action<int> update)
+    {
+        var button = Flat(display, () => _ = Edit());
+        button.Height = 37;
+        button.VerticalAlignment = VerticalAlignment.Center;
+        button.BorderBrush = Outline;
+        button.BorderThickness = new Thickness(1);
+        Avalonia.Automation.AutomationProperties.SetName(button, "输入" + title);
+        ToolTip.SetTip(button, "点击输入精确数值，只修改草稿");
+        async Task Edit()
+        {
+            if (_busy || Quitting || value() is not int original) return;
+            var generation = _readGeneration;
+            var input = new TextBox { Text = original.ToString(), MaxLength = 6 };
+            if (!await Prompt(title, $"可选值　{range()}\n请输入整数。确认后只修改草稿。", "更新草稿", input))
+                return;
+            if (generation != _readGeneration || _page != 5 || Quitting || _busy) return;
+            if (!int.TryParse(input.Text, out var n) || !allowed(n))
+            {
+                Notice($"未更改草稿，请按可选范围和步进输入　{range()}", true);
+                return;
+            }
+            update(n);
+        }
+        return button;
+    }
+
     private async Task<bool> Prompt(string title, string description, string ok, TextBox? input = null,
         CpuChange? change = null, bool trial = false)
     {

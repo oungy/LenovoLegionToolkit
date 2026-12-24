@@ -4,8 +4,8 @@ using static Legion.Hardware;
 namespace Legion;
 
 public record Vitals(int? Usage, double? CpuTemp, double? Frequency, int? Fan, double MemoryTotal,
-    double MemoryUsed, double?[] Disks, Graphics? Gpu);
-public record Graphics(uint? Usage, uint? Temp, double? Watts, uint? Frequency, double? Used, double? Total);
+    double MemoryUsed, double?[] Disks, Graphics? Gpu, FanPair Fans);
+public record Graphics(uint? Usage, uint? Temp, double? Watts, uint? Frequency, double? Used, double? Total, double? EnforcedWatts);
 
 public sealed class Telemetry : IDisposable
 {
@@ -15,7 +15,7 @@ public sealed class Telemetry : IDisposable
     public static string CpuName => File.ReadLines("/proc/cpuinfo").FirstOrDefault(s => s.StartsWith("model name"))?
         .Split(':').Last().Replace("(R)", "").Replace("(TM)", "").Replace("Intel Core ", "").Trim() ?? "CPU";
 
-    public static string? GpuName => Folders("/proc/driver/nvidia/gpus", "*")
+    public static string? GpuName => Folders("/proc/driver/nvidia/gpus", "0000:01:00.0")
         .Where(p => Text("/sys/bus/pci/devices/" + Path.GetFileName(p), "power/runtime_status") == "active")
         .Select(p => Text(p, "information")?.Split('\n').FirstOrDefault(s => s.StartsWith("Model:"))?
             .Split(':').Last().Trim().Replace("NVIDIA ", "").Replace(" Laptop GPU", ""))
@@ -42,8 +42,11 @@ public sealed class Telemetry : IDisposable
         var free = mem["MemAvailable"] / 1048576d;
         var cpu = ReadCpu(hw, null);
         return new Vitals(cpu.Usage, cpu.Celsius, cpu.GHz, cpu.Rpm, total, total - free,
-            hw["nvme"].Select(p => Number(p, "temp1_input") / 1000d).ToArray(), _nvidia.Read());
+            hw["nvme"].Select(p => Number(p, "temp1_input") / 1000d).ToArray(), _nvidia.Read(), FanPair.Read());
     }
+
+    public Graphics? ReadGpu() => _nvidia.Read();
+    public void ReleaseGpu() => _nvidia.Dispose();
 
     public CpuSample ReadCpu(double? watts) => ReadCpu(
         Folders("/sys/class/hwmon", "hwmon*").Order().ToLookup(p => Text(p, "name")), watts);
@@ -74,14 +77,15 @@ internal sealed class Nvml : IDisposable
 
     [DllImport(Lib)] private static extern int nvmlInit_v2();
     [DllImport(Lib)] private static extern int nvmlShutdown();
-    [DllImport(Lib)] private static extern int nvmlDeviceGetHandleByIndex_v2(uint index, out nint handle);
+    [DllImport(Lib)] private static extern int nvmlDeviceGetHandleByPciBusId_v2(string address, out nint handle);
     [DllImport(Lib)] private static extern int nvmlDeviceGetUtilizationRates(nint gpu, out Util result);
     [DllImport(Lib)] private static extern int nvmlDeviceGetTemperature(nint gpu, uint type, out uint temp);
+    [DllImport(Lib)] private static extern int nvmlDeviceGetEnforcedPowerLimit(nint gpu, out uint milliwatts);
     [DllImport(Lib)] private static extern int nvmlDeviceGetPowerUsage(nint gpu, out uint milliwatts);
     [DllImport(Lib)] private static extern int nvmlDeviceGetClockInfo(nint gpu, uint type, out uint mhz);
     [DllImport(Lib)] private static extern int nvmlDeviceGetMemoryInfo(nint gpu, out Memory info);
 
-    private readonly string? _pci = Folders("/proc/driver/nvidia/gpus", "*").Select(Path.GetFileName).FirstOrDefault();
+    private readonly string? _pci = Folders("/proc/driver/nvidia/gpus", "0000:01:00.0").Select(Path.GetFileName).FirstOrDefault();
     private bool _initialized;
     public Graphics? Read()
     {
@@ -94,14 +98,15 @@ internal sealed class Nvml : IDisposable
         {
             if (!_initialized && nvmlInit_v2() != 0) return null;
             _initialized = true;
-            if (nvmlDeviceGetHandleByIndex_v2(0, out var gpu) != 0) return null;
+            if (nvmlDeviceGetHandleByPciBusId_v2(_pci, out var gpu) != 0) return null;
             var hasMem = nvmlDeviceGetMemoryInfo(gpu, out var mem) == 0;
             return new Graphics(
                 nvmlDeviceGetUtilizationRates(gpu, out var util) == 0 ? util.Gpu : null,
                 nvmlDeviceGetTemperature(gpu, 0, out var t) == 0 ? t : null,
                 nvmlDeviceGetPowerUsage(gpu, out var w) == 0 ? w / 1000d : null,
                 nvmlDeviceGetClockInfo(gpu, 0, out var f) == 0 ? f : null,
-                hasMem ? mem.Used / 1073741824d : null, hasMem ? mem.Total / 1073741824d : null);
+                hasMem ? mem.Used / 1073741824d : null, hasMem ? mem.Total / 1073741824d : null,
+                nvmlDeviceGetEnforcedPowerLimit(gpu, out var cap) == 0 ? cap / 1000d : null);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
     }

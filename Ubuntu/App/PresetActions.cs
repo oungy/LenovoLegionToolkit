@@ -95,6 +95,7 @@ public sealed partial class MainWindow
     public void OpenPresets()
     {
         if (Quitting || _busy) return;
+        SelectSection("cpu", false);
         _page = 5;
         Build();
         UpdateActivity();
@@ -141,7 +142,7 @@ public sealed partial class MainWindow
             {
                 var records = await CpuClient.Records();
                 return QuickPreset.Check(_hardware.Read(), _hardware.ReadTuning(), preset, _presets.Load(),
-                    records.ContainsKey("pending"));
+                    records.Cpu.ContainsKey("pending") || records.Interrupted != null);
             }
             var action = await Check();
             if (action == QuickAction.Switch)

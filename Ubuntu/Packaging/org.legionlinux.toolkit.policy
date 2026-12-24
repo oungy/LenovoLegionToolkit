@@ -70,14 +70,47 @@
     </defaults>
   </action>
   <action id="org.legionlinux.toolkit.monitor">
-    <description>Read averaged CPU package power</description>
-    <description xml:lang="zh_CN">读取 CPU 封装平均功耗</description>
-    <message>Only an active local session may read package power averages.</message>
-    <message xml:lang="zh_CN">仅本机活动会话可查看封装平均功耗。</message>
+    <description>Read CPU package power and tuning controls</description>
+    <description xml:lang="zh_CN">读取 CPU 封装平均功耗与调节参数</description>
+    <message>Only an active local session may read power averages and tuning controls.</message>
+    <message xml:lang="zh_CN">仅本机活动会话可查看封装平均功耗与调节参数。</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
       <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.limits">
+    <description>Adjust CPU and GPU firmware limits</description>
+    <description xml:lang="zh_CN">调整 CPU 与独显固件限制</description>
+    <message>Authorize a trial or recovery of CPU and GPU firmware limits.</message>
+    <message xml:lang="zh_CN">即将试用或恢复 CPU 与独显固件限制。请核对改动并保持接电。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.clock">
+    <description>Adjust NVIDIA clock offsets</description>
+    <description xml:lang="zh_CN">调整 NVIDIA 核心或显存频偏</description>
+    <message>Authorize a trial or recovery of NVIDIA clock offsets.</message>
+    <message xml:lang="zh_CN">即将试用或恢复 NVIDIA 核心或显存频偏。请核对改动并保持接电。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+  <action id="org.legionlinux.toolkit.cooling">
+    <description>Adjust dual-fan cooling</description>
+    <description xml:lang="zh_CN">调整双风扇曲线或全速模式</description>
+    <message>Authorize a trial or recovery of dual-fan cooling.</message>
+    <message xml:lang="zh_CN">即将试用或恢复双风扇曲线或全速模式。请核对改动并保持接电。</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
 </policyconfig>

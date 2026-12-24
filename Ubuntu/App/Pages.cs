@@ -80,7 +80,8 @@ public sealed partial class MainWindow
             Metric("使用率", () => Num(_data?.Usage, "%"), () => _data?.Usage),
             Metric("平均频率", () => Num(_data?.Frequency, " GHz", "0.00"), () => _data?.Frequency * 20),
             Metric("封装温度", () => Num(_data?.CpuTemp, " °C"), () => _data?.CpuTemp),
-            Metric("风扇转速", () => Num(_data?.Fan, " RPM")));
+            Metric("风扇转速", () => _data?.Fans is { Cpu: not null } or { Gpu: not null }
+                ? $"{Num(_data.Fans.Cpu)} / {Num(_data.Fans.Gpu)} RPM" : Num(_data?.Fan, " RPM")));
         var gpu = Sensors(Heading("GPU", _gpu ?? "NVIDIA"),
             Metric("使用率", () => Num(_data?.Gpu?.Usage, "%"), () => _data?.Gpu?.Usage),
             Metric("显存", () => Num(_data?.Gpu?.Used, " GB", "0.0"),
@@ -237,7 +238,7 @@ public sealed partial class MainWindow
         var page = Section("关于");
         var info = Stack();
         info.Children.Add(Text("Lenovo Legion Toolkit", 23, true));
-        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.4.0  ·  GPLv3", 15));
+        info.Children.Add(Detail("Ubuntu 社区移植版  ·  0.5.0  ·  GPLv3", 15));
         info.Children.Add(Divider());
         info.Children.Add(Metric("机型", () => $"{_hardware.Product}  ({_hardware.Model})"));
         info.Children.Add(Metric("BIOS", () => _hardware.Bios ?? "—"));
@@ -246,8 +247,9 @@ public sealed partial class MainWindow
         info.Children.Add(Metric("内屏", () => _panel == null ? "—" : $"{_panel.Width} × {_panel.Height}   {_panel.Rate} Hz"));
         info.Children.Add(Metric("硬件控制服务", () =>
             File.Exists("/usr/share/dbus-1/system-services/org.legionlinux.Toolkit.service") ? "已安装，按需启动" : "未安装"));
+        info.Children.Add(Metric("固件扩展", ExtensionStatus));
         page.Children.Add(Box(info, 22));
-        page.Children.Add(Detail("本版本面向 Y7000P IRX9。风扇由固件管理，显卡参数仅供查看。CPU 功耗、备份、自定义档位、充电、Fn 锁定和 USB 供电需要安装 deb 包中的授权服务。", 14));
+        page.Children.Add(Detail("面向 Y7000P IRX9（83DG）。CPU 基础功耗使用系统驱动。独显频偏使用 NVIDIA 驱动。高级功耗、温度与双风扇需要单独的 legion-83dg-dkms 扩展。", 14));
         page.Children.Add(Detail("基于 LenovoLegionToolkit-Team / LenovoLegionToolkit 开发。该社区项目与联想公司无隶属关系。"));
         return page;
     }

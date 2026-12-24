@@ -2,7 +2,8 @@ using System.Globalization;
 
 namespace Legion;
 
-public sealed record CpuSample(long At, double? Watts, double? Celsius, double? GHz, int? Rpm, int? Usage);
+public sealed record CpuSample(long At, double? Watts, double? Celsius, double? GHz, int? Rpm, int? Usage,
+    FanPair? Fans = null, Graphics? Gpu = null);
 
 public sealed class CpuTrend
 {

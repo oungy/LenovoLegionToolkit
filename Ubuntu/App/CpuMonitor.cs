@@ -41,7 +41,11 @@ public sealed partial class MainWindow
         {
             var watts = await CpuTrend.Watts();
             if (session != _monitorSession || Quitting) return;
-            _trend.Add(_cpuOnly.ReadCpu(watts));
+            _trend.Add(_cpuOnly.ReadCpu(watts) with
+            {
+                Fans = _hardware.ReadFans(),
+                Gpu = ShowGpu ? _cpuOnly.ReadGpu() : null
+            });
             Refresh();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or FormatException)
@@ -55,6 +59,10 @@ public sealed partial class MainWindow
     private string LiveSummary()
     {
         var v = _trend.Samples.LastOrDefault();
+        if (_section == "fan")
+            return $"CPU 风扇　{Num(v?.Fans?.Cpu, " RPM")}　·　GPU 风扇　{Num(v?.Fans?.Gpu, " RPM")}";
+        if (ShowGpu)
+            return $"GPU　{Num(v?.Gpu?.Watts, " W", "0.0")}　·　{Num(v?.Gpu?.Temp, " °C")}　·　{Num(v?.Gpu?.Frequency, " MHz")}";
         return $"CPU　{Num(v?.Watts, " W", "0.0")}　·　{Num(v?.Celsius, " °C")}　·　" +
                $"{Num(v?.GHz, " GHz", "0.00")}　·　{Num(v?.Rpm, " RPM")}";
     }
@@ -87,9 +95,31 @@ public sealed partial class MainWindow
                 value.Text = Num(sample == null ? null : read(sample), units, precision);
                 spark.InvalidateVisual();
             });
-            ToolTip.SetTip(frame, index == 0
+            ToolTip.SetTip(frame, index == 0 && !ShowGpu
                 ? "由 CPU 封装能耗差计算平均功耗。初次采样或服务不可用时显示横线。"
                 : "每 2 秒采样，显示最近 1 分钟的变化。");
+        }
+        if (ShowGpu)
+        {
+            IBrush heat = ColorBrush(Dark ? "#FFBD80" : "#CF6721");
+            IBrush cool = ColorBrush(Dark ? "#69DECA" : "#118274");
+            if (_section == "fan")
+            {
+                Gauge(0, "CPU 风扇", s => s.Fans?.Cpu, " RPM", "0", Accent);
+                Gauge(1, "GPU 风扇", s => s.Fans?.Gpu, " RPM", "0", cool);
+                Gauge(2, "CPU 温度", s => s.Celsius, " °C", "0", heat);
+                Gauge(3, "GPU 温度", s => s.Gpu?.Temp, " °C", "0", heat);
+                Gauge(4, "ACPI 单路", s => s.Rpm, " RPM", "0", Muted);
+            }
+            else
+            {
+                Gauge(0, "GPU 功耗", s => s.Gpu?.Watts, " W", "0.0", Accent);
+                Gauge(1, "当前生效上限", s => s.Gpu?.EnforcedWatts, " W", "0.0", cool);
+                Gauge(2, "核心温度", s => s.Gpu?.Temp, " °C", "0", heat);
+                Gauge(3, "核心频率", s => s.Gpu?.Frequency, " MHz", "0", Accent);
+                Gauge(4, "GPU 使用率", s => s.Gpu?.Usage, "%", "0", cool);
+            }
+            return Box(row, 13);
         }
         Gauge(0, "CPU 封装功耗", s => s.Watts, " W", "0.0", Accent);
         Gauge(1, "封装温度", s => s.Celsius, " °C", "0", ColorBrush(Dark ? "#FFBD80" : "#CF6721"));

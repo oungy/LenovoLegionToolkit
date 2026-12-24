@@ -10,7 +10,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly Preferences _preferences = new(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.ProcessPath!);
-    private readonly Hardware _hardware = new();
+    private readonly Hardware _hardware;
     private readonly Telemetry _telemetry = new();
     private readonly PowerRules _rules = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(2) };
@@ -40,8 +40,9 @@ public sealed partial class MainWindow : Window
     public bool Quitting { get; set; }
     public bool HasTray { get; private set; }
 
-    public MainWindow(bool startHidden = false)
+    public MainWindow(bool startHidden = false, Hardware? hardware = null)
     {
+        _hardware = hardware ?? new Hardware();
         _options = _preferences.Load();
         _state = _hardware.Read();
         Title = "Lenovo Legion Toolkit";
@@ -209,7 +210,13 @@ public sealed partial class MainWindow : Window
             if (_options.ModeOverlay) ShowMode(mode);
             else if (_options.Notify) _ = Notify(Mapping.Label(mode));
         }
+        var changed = _state.Power != next.Power || _state.Ac != next.Ac;
         _state = next;
+        if (!changed) return;
+        InvalidateTuning();
+        // Each row captures a snapshot, including its range and readback.
+        // Rebuild even when hidden so bringing the window back cannot show stale data.
+        if (_built && _page == 5 && _section != "cpu") Build();
     }
 
     private async Task Poll(bool force)
@@ -247,6 +254,7 @@ public sealed partial class MainWindow : Window
             if (Shown && _page == 5)
             {
                 ReadCpu();
+                if (!_reading && _controls == null && _readError == null) _ = ReadSection(false);
                 if (force || old.Power != _state.Power) await ReadBackups();
             }
             if (DashboardActive)

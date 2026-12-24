@@ -9,6 +9,11 @@ The self-contained package includes the .NET runtime, SkiaSharp, HarfBuzzSharp
 and native components. Their license and third-party notices are copied into
 /usr/share/doc/legion-toolkit at packaging time.
 
+The optional module in Ubuntu/Driver is distributed separately as source
+under GPL-2.0-or-later. It uses the Linux kernel WMI interfaces. The Ubuntu
+application uses the system NVIDIA Management Library (NVML) when present.
+No NVIDIA driver, firmware tables or machine signing keys are distributed.
+
 ## MIT components
 
 - Avalonia and related modules, Copyright 2013–2026 The AvaloniaUI Project.

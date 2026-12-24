@@ -40,7 +40,9 @@ public static class Mapping
     }
 }
 
-public sealed class Hardware(string root = "/sys")
+public enum BridgeStatus { Missing, Installed, EnrollmentPending, Unbound, Ready }
+
+public sealed class Hardware(string root = "/sys", string packageList = "/var/lib/dpkg/info/legion-83dg-dkms.list")
 {
     private string? _mains;
     private string? _profile;
@@ -85,6 +87,21 @@ public sealed class Hardware(string root = "/sys")
         return actual >= min && actual <= max ? panel with { Brightness = actual } : panel;
     }
 
+    public bool HasBridge => Directory.Exists(Path.Combine(root, FanPair.Bridge));
+    public BridgeStatus Extension
+    {
+        get
+        {
+            if (HasBridge) return BridgeStatus.Ready;
+            if (Directory.Exists(Path.Combine(root, "module/legion_83dg"))) return BridgeStatus.Unbound;
+            if (!File.Exists(packageList)) return BridgeStatus.Missing;
+            // The pending EFI variable is private to root. Only report its
+            // presence. It can belong to a different module-signing key.
+            return File.Exists(Path.Combine(root, "firmware/efi/efivars/MokNew-605dab50-e046-4300-abb6-3dd810dd8b23"))
+                ? BridgeStatus.EnrollmentPending : BridgeStatus.Installed;
+        }
+    }
+    public FanPair ReadFans() => FanPair.Read(root);
     public string? Model => Text(root, "class/dmi/id/product_name");
     public string? Product => Text(root, "class/dmi/id/product_version");
     public string? Bios => Text(root, "class/dmi/id/bios_version");

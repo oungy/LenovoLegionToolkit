@@ -21,7 +21,7 @@ internal static class Program
             catch (Exception e) { Console.Error.WriteLine(e.Message); }
             var sensors = telemetry.Read();
             Console.WriteLine(JsonSerializer.Serialize(new { h.Model, h.Product, h.Bios, state, panel, sensors,
-                tuning = h.ReadTuning() },
+                tuning = h.ReadTuning(), firmwareBridge = h.Extension.ToString() },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { WriteIndented = true }));
             return 0;
         }

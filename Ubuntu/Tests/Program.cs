@@ -505,5 +505,87 @@ await Test("custom monitoring is visible-only, bounded and discards samples afte
     Equal<double?>(null, trend.Samples[0].Watts);
     return Task.CompletedTask;
 });
+await Test("fan channels stay distinct, ACPI fallback is never duplicated", () =>
+{
+    var fans = Directory.CreateTempSubdirectory("llt-fans-");
+    try
+    {
+        var d = Path.Combine(fans.FullName, "bus/wmi/devices/92549549-4BDE-4F06-AC04-CE8BF898DBAA/llt");
+        Equal(new FanPair(null, null), FanPair.Read(fans.FullName));
+        Directory.CreateDirectory(d);
+        File.WriteAllText(Path.Combine(d, "fan1_input"), "1700");
+        Equal(new FanPair(1700, null), FanPair.Read(fans.FullName));
+        File.WriteAllText(Path.Combine(d, "fan2_input"), "0");
+        Equal(new FanPair(1700, 0), FanPair.Read(fans.FullName));
+        File.WriteAllText(Path.Combine(d, "fan1_input"), "99999");
+        File.WriteAllText(Path.Combine(d, "fan2_input"), "2100");
+        Equal(new FanPair(null, 2100), FanPair.Read(fans.FullName));
+    }
+    finally { fans.Delete(true); }
+    return Task.CompletedTask;
+});
+await Test("an installed or pending module is distinct from a usable firmware bridge", () =>
+{
+    var test = Directory.CreateTempSubdirectory("llt-driver-");
+    try
+    {
+        var list = Path.Combine(test.FullName, "legion-83dg-dkms.list");
+        var h = new Hardware(test.FullName, list);
+        Equal(BridgeStatus.Missing, h.Extension);
+        File.WriteAllText(list, "");
+        Equal(BridgeStatus.Installed, h.Extension);
+        var efi = Directory.CreateDirectory(Path.Combine(test.FullName, "firmware/efi/efivars"));
+        File.WriteAllText(Path.Combine(efi.FullName, "MokNew-605dab50-e046-4300-abb6-3dd810dd8b23"), "");
+        Equal(BridgeStatus.EnrollmentPending, h.Extension);
+        Directory.CreateDirectory(Path.Combine(test.FullName, "module/legion_83dg"));
+        Equal(BridgeStatus.Unbound, h.Extension);
+        Directory.CreateDirectory(Path.Combine(test.FullName, FanPair.Bridge));
+        Equal(BridgeStatus.Ready, h.Extension);
+    }
+    finally { test.Delete(true); }
+    return Task.CompletedTask;
+});
+await Test("fan editor honours ordered levels, hot end and calibrated RPMs", () =>
+{
+    int[] levels = [1, 2, 3, 4, 5, 6, 7, 8, 8, 8];
+    Equal(0, Cooling.Rpm(1));
+    Equal(5600, Cooling.Rpm(10));
+    Equal(3600, Cooling.Rpm(8));
+    Equal(true, Cooling.Valid(levels));
+    Equal(false, Cooling.Valid([1, 2, 3, 4, 5, 6, 7, 7, 8, 8]));
+    Equal(false, Cooling.Valid([1, 3, 2, 4, 5, 6, 7, 8, 9, 10]));
+    Equal(false, Cooling.Valid([1, 2, 3, 4, 5, 6, 7, 8, 9, 110]));
+    Equal("1,2,3,7,7,7,7,8,8,8", string.Join(',', Cooling.Adjust(levels, 3, 7)));
+    Equal("1,2,3,4,5,6,7,8,8,8", string.Join(',', levels));
+    Equal("1,2,3,4,5,6,7,8,8,8", string.Join(',', Cooling.Adjust(levels, 9, 1)));
+    return Task.CompletedTask;
+});
+await Test("drafts cannot authorize offline, unsupported, stale or out-of-range tuning", () =>
+{
+    var connected = active with { Power = "custom", SupportsCustom = true };
+    var data = new TuneState(true, new() { ["gpu_tgp"] = new([60], [55, 60, 80, 90, 115], [60]) },
+        new(), new(), new());
+    var change = new TuneChange("edit", "gpu_tgp", [60], [80]);
+    change.Validate(connected, data);
+    Reject(() => change.Validate(connected with { Ac = false }, data));
+    Reject(() => change.Validate(connected with { Power = "balanced" }, data));
+    Reject(() => change.Validate(connected, data with { Driver = false }));
+    Reject(() => (change with { Key = "cpu_cross" }).Validate(connected, data));
+    Reject(() => (change with { Original = [90] }).Validate(connected, data));
+    Reject(() => (change with { Target = [75] }).Validate(connected, data));
+    Reject(() => (change with { Source = "previous" }).Validate(connected, data));
+    data.Pending["gpu_tgp"] = [55];
+    Reject(() => change.Validate(connected, data));
+    (change with { Source = "pending", Target = [55] }).Validate(connected, data);
+    return Task.CompletedTask;
+});
+await Test("signed clock offsets are independent of the WMI bridge", () =>
+{
+    var data = new TuneState(false, new() { ["core_offset"] = new([0], [-1, 0, 1], [0]) },
+        new(), new(), new());
+    new TuneChange("edit", "core_offset", [0], [-1]).Validate(
+        active with { Power = "custom", SupportsCustom = true }, data);
+    return Task.CompletedTask;
+});
 Console.WriteLine($"{passed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;

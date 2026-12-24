@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'Platform'))
 import service
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_cpu import fixture
+from test_tuning import bridge_fixture, VirtualHardware, BASE, TARGET
 
 AUTH = 'org.freedesktop.PolicyKit1'
 A_PATH = '/org/freedesktop/PolicyKit1/Authority'
@@ -29,7 +30,7 @@ class Policy(dbus.service.Object):
         assert flags == (0 if action.endswith(".monitor") else 1) and not details
         if self.deny.exists():
             return False, False, {}
-        allowed = ('monitor', 'cpu', 'backup', 'charge', 'usb', 'custom')
+        allowed = ('monitor', 'cpu', 'backup', 'charge', 'usb', 'custom', 'limits', 'cooling', 'clock')
         return (action in {'org.legionlinux.toolkit.' + op for op in allowed}, False, {})
 
 
@@ -46,8 +47,9 @@ def server(kind, log):
                 print(name, value, file=stream)
         service.write_value = record
         root = Path(log).parent
-        service.TRIAL_MS = 900
+        service.TRIAL_MS = 900 if kind != 'ui-helper' else 15000
         instance = service.Switches(bus, loop, service.CpuPower(root / 'sys', root / 'state'))
+        instance.tuning.hardware = VirtualHardware(root / 'sys')
     assert instance
     loop.run()
 
@@ -59,6 +61,7 @@ def test():
         children = []
         root = Path(tmp) / 'sys'
         fixture(root)
+        bridge = bridge_fixture(root)
         def observed():
             return tuple(int(f.read_text()) for f in sorted(root.rglob('current_value')))
         try:
@@ -84,7 +87,10 @@ def test():
             print("PASS: private D-Bus helper and policy check, four authorized, one denied")
             deny = log.with_name('deny')
             deny.touch()
-            for blocked in (ctrl.GetPackageWatts, lambda: ctrl.SaveCpuBackup(60, 85),
+            for blocked in (ctrl.GetPackageWatts, lambda: ctrl.GetTuning('clock'),
+                            lambda: ctrl.BeginTuneTrial('edit', 'gpu_tgp', [60], [80]),
+                            lambda: ctrl.BeginTuneTrial('edit', 'fan_curve', BASE, TARGET),
+                            lambda: ctrl.BeginTuneTrial('edit', 'core_offset', [0], [-10]), lambda: ctrl.SaveCpuBackup(60, 85),
                             lambda: ctrl.BeginCpuTrial('edit', 60, 85, 59, 84)):
                 try:
                     blocked()
@@ -125,6 +131,7 @@ def test():
                     input=reply, text=True, capture_output=True, timeout=6, check=True).stdout
             run('backup', '60', '85')
             assert json.loads(run('list'))['manual']['pl1'] == 60
+            assert json.loads(run('records')) == {'cpu': json.loads(run('list')), 'interrupted': None}
             assert run('edit', '60', '85', '59', '84') == 'trial\nreverted\n'
             assert observed() == (60, 85)
             assert run('edit', '60', '85', '59', '84', reply='keep\n') == 'trial\nkept\n'
@@ -132,6 +139,37 @@ def test():
             assert run('manual', '59', '84', '60', '85', reply='keep\n') == 'trial\nkept\n'
             assert observed() == (60, 85)
             print('PASS: CPU client end-to-end on isolated bus with disposable attributes')
+            def tgp():
+                return int((bridge / 'gpu_tgp').read_text().split()[0])
+            assert json.loads(run('tuning', 'gpu'))['items']['gpu_tgp']['current'] == [60]
+            assert run('tune', 'edit', 'gpu_tgp', '60', '80') == 'trial\nreverted\n'
+            assert tgp() == 60
+            assert run('tune', 'edit', 'core_offset', '0', '-25', reply='keep\n') == 'trial\nkept\n'
+            assert json.loads(run('tuning', 'clock'))['items']['core_offset']['current'] == [-25]
+            assert run('tune', 'edit', 'fan_curve', ','.join(map(str, BASE)),
+                       ','.join(map(str, TARGET))) == 'trial\nreverted\n'
+            assert (bridge / 'fan_curve').read_text().strip() == '1 2 3 4 5 6 7 8 8 8'
+            assert ctrl.BeginTuneTrial('edit', 'gpu_tgp', [60], [80])
+            assert tgp() == 80
+            assert json.loads(run('records'))['interrupted'] == 'gpu_tgp'
+            stranger = dbus.SessionBus(private=True)
+            other = dbus.Interface(stranger.get_object(service.BUS, service.PATH), service.BUS)
+            for invalid in [lambda: other.FinishTuneTrial(True), lambda: ctrl.FinishCpuTrial(True),
+                            lambda: ctrl.BeginCpuTrial('edit', 60, 85, 59, 84),
+                            lambda: ctrl.SetCustom(False)]:
+                try:
+                    invalid()
+                    raise AssertionError('foreign, wrong-kind or conflicting operation')
+                except dbus.DBusException as exc:
+                    assert exc.get_dbus_name().endswith(('.Busy', '.Denied'))
+            time.sleep(1.35)
+            assert tgp() == 60
+            assert other.BeginTuneTrial('edit', 'gpu_tgp', [60], [80])
+            stranger.close()
+            time.sleep(.5)
+            assert tgp() == 60
+            assert not json.loads(ctrl.GetTuning('status'))['pending']
+            print('PASS: GPU/clock/fan private trials, authorization, timeout and disconnect')
             print('PASS: protected CPU backup, trial owner, confirm, restore, disconnect and timeout')
         finally:
             for child in children:

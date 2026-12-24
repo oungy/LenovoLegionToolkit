@@ -12,7 +12,7 @@ ver=$(awk '$1=="Version:" {print $2}' "$files/control")
 mkdir -p "$stage"/{DEBIAN,usr/bin} "$doc" outputs
 dotnet publish Ubuntu/App/Legion.Desktop.csproj -r linux-x64 -c Release --self-contained true \
     -p:DebugType=None -p:DebugSymbols=false -o "$app" "$@"
-install -m 644 Ubuntu/Platform/service.py Ubuntu/Platform/cpu_power.py "$app/"
+install -m 644 Ubuntu/Platform/service.py Ubuntu/Platform/{cpu_power,tuning,gpu_clock}.py "$app/"
 ln -s ../lib/legion-toolkit/legion-toolkit "$stage/usr/bin/legion-toolkit"
 install -Dm644 "$files/control" "$stage/DEBIAN/control"
 install -Dm644 "$files/legion-toolkit.desktop" "$stage/usr/share/applications/legion-toolkit.desktop"

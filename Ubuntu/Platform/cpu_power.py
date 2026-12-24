@@ -38,6 +38,9 @@ class CpuPower:
         return data
 
     def _save(self, data):
+        self.save_journal(self.file, data)
+
+    def save_journal(self, file, data):
         self.directory.mkdir(mode=0o700, exist_ok=True)
         if self.directory.is_symlink() or self.directory.stat().st_uid != os.geteuid() or \
                 self.directory.stat().st_mode & 0o077:
@@ -48,7 +51,7 @@ class CpuPower:
                 json.dump(data, stream)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.replace(name, self.file)
+            os.replace(name, file)
             directory = os.open(self.directory, os.O_DIRECTORY)
             try:
                 os.fsync(directory)
@@ -57,7 +60,7 @@ class CpuPower:
         finally:
             Path(name).unlink(missing_ok=True)
 
-    def _guard(self):
+    def guard(self):
         if (self.root / 'class/dmi/id/product_name').read_text().strip() != '83DG':
             raise ValueError('仅支持联想 83DG')
         drivers = [d for d in self.root.glob('class/platform-profile/platform-profile-*')
@@ -71,7 +74,7 @@ class CpuPower:
             raise ValueError('请连接电源适配器')
 
     def _read(self):
-        self._guard()
+        self.guard()
         roots = list(self.root.glob('class/firmware-attributes/lenovo-wmi-other-*'))
         if len(roots) != 1:
             raise ValueError('无法唯一识别联想功耗接口')
@@ -102,7 +105,7 @@ class CpuPower:
             if actual != expected:
                 raise ValueError('功耗参数已变化，请重新读取')
             self._validate(paths, target)
-            self._guard()
+            self.guard()
             self.write(paths[i] / 'current_value', target[i])
             expected = tuple(target[j] if i == j else expected[j] for j in (0, 1))
             for delay in (0, .05, .15, .3):

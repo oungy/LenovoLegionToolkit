@@ -1,33 +1,85 @@
 # Lenovo Legion Toolkit for Ubuntu
 
-针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.4.0**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
+针对拯救者 Y7000P IRX9（83DG）的社区移植版，当前版本 **0.5.0**。目标系统为 Ubuntu 26.04 LTS、GNOME Wayland、x86-64。窗口基于 Avalonia 和 XWayland，采用简体中文，复用 Windows 项目的功能接口、图标以及电源与充电模式文本。Windows 解决方案继续单独构建。
 
 ## 安装与启动
 
 有本地 deb 文件时，在文件所在目录运行以下命令。请先检查 APT 列出的软件包变动。主程序内置 .NET 运行时，使用系统自带的 Lenovo 驱动。
 
 ```bash
-sudo apt install ./legion-toolkit_0.4.0_amd64.deb
+sudo apt install ./legion-toolkit_0.5.0_amd64.deb
 legion-toolkit
 ```
 
 也可以从应用列表打开 **Lenovo Legion Toolkit**。用普通用户启动。可用 `legion-toolkit --status` 查看当前状态的 JSON，`legion-toolkit --minimized` 启动到托盘。重复启动会打开已有窗口。若当前桌面没有托盘，应用会显示主窗口。
 
-安装包包含六项需管理员授权的操作和一项只读监控服务。切换充电模式、USB 持续供电、Fn 锁定、自定义档位、保存手动备份或调整 CPU 限制时，系统可能要求管理员验证。授权由 polkit 分项管理。D-Bus 服务仅接受固定选项，检查机型，只写对应的 sysfs 属性，空闲约 45 秒后退出。图形界面不要求以 root 身份运行。安装包不会替换内核驱动、改 BIOS 或调整 Secure Boot。
+主程序使用普通用户权限。系统通过 polkit 分别管理充电、USB、Fn 锁、自定义档位、CPU 备份、PL1/PL2、高级功耗和温度、风扇、频偏九类管理操作，另有一项本机活动会话的监控授权。D-Bus 服务只接受固定参数，检查机型后使用指定的系统接口，空闲约 45 秒后退出。主程序不会安装内核模块、改 BIOS 或关闭 Secure Boot。
+
+## 自定义模式
+
+接电后进入“自定义”。右上角的“启用自定义模式”会切换固件档位，固件可能随之改变实际限制。编译等持续 CPU 负载可先查看 PL1 和封装温度。CPU 和独显同时工作时，再对照联合负载限制和 GPU 当前生效上限。
+
+| 页面 | 可调参数 | 所需接口 |
+| --- | --- | --- |
+| CPU 功耗 | 持续限制 PL1、短时限制 PL2。按机器当前提供的范围和步进编辑 | 系统 Lenovo Other Mode 驱动 |
+| 高级参数 | CPU 联合负载限制、PL2 时间窗 Tau、CPU 温度目标 | 可选固件扩展 |
+| GPU 功耗 | 基础功耗 cTGP、Dynamic Boost、GPU 温度目标、接电总功耗目标偏移 TPP | 可选固件扩展 |
+| 双风扇 | 两路独立转速读数，共用十点温控曲线，可切换两把风扇全速 | 可选固件扩展 |
+| 独显频偏 | 独立调节 P0 核心与显存的正负频偏，归零可撤销偏移 | 支持相应 [NVML 接口](https://docs.nvidia.com/deploy/nvml-api/620/api/group__nvmlDeviceQueries.html) 的 NVIDIA 驱动，内置独显须处于活动状态 |
+
+**先读再改。** 标有“预览”的数值仅供了解界面，不能应用。进入自定义模式后，在高级参数、GPU 功耗或双风扇页点击“读取固件”。部分固件第一次查询时会初始化空表，因此启动和切页不会自动查询这些表。驱动报告的范围、步进或当前值异常时，该项停用。切档、插拔电源或离开页面后需重新读取。
+
+- 拖动滑块、点击加减按钮或直接点击数值输入整数，只修改草稿。cTGP 仅在 55、60、80、90、115 W 中选择，Dynamic Boost 在 10、15、20、25 W 中选择，最终取与固件能力的交集。TPP 影响整机功耗分配。请同时观察 NVIDIA 报告的实际功耗、生效上限与温度。
+- NMCN28WW 的自定义接口用同一组等级控制 CPU 和 GPU 两把风扇，两路转速可分别变化。界面列出两组温度参考点和参考 RPM，实际转速由固件决定。相邻点自动保持非递减，零转速档仅可用于第一点，最后三个点最低为 8 档。全速开启时停用曲线编辑。参考曲线只用于编辑草稿，恢复原值请使用“还原”。不支持分别锁定两路 RPM。
+- 独显频偏以 MHz 为单位。应用将驱动范围进一步限制为核心 ±200、显存 ±1000。**这些是软件输入上限，不能保证稳定。** 超频或降频可能导致计算错误、黑屏或系统失去响应。请先保存工作，避免在重要编译或计算期间试验。程序不会在登录、启动、切档或接电时重放频偏。
+- 每次只试用所选项，CPU PL1/PL2 作为一组处理。核对原值和目标值后点击“开始试用”，按系统提示授权。服务先保存原值、复核当前状态，再写入并回读。30 秒内可选“保留更改”或“立即恢复”。取消、超时或客户端断开时服务会尝试恢复。设备失联、系统死机、断电、切档或其他软件改动同一参数都可能妨碍恢复。请勿同时运行其他调节工具。
+- 高级参数、GPU 功耗、风扇和频偏按项保存上一次修改前的数值。“还原”也需要确认和试用。若上次操作中断，服务在 `/var/lib/legion-toolkit/tuning.json` 保留原值，阻止新调节。请接电并进入自定义模式，到提示的页面重新读取，核对后点击“恢复中断”。只有回读通过才清除中断标记。CPU PL1/PL2 的备份流程见后文。
+
+### 可选的 83DG 固件扩展
+
+扩展限 **LENOVO 83DG、BIOS NMCN28WW**，按本机型号的 WMI 方法、能力表和风扇表布局开发。模块只绑定风扇方法设备，保留系统 Gamezone 和 Other Mode 驱动。它不提供任意 EC 地址、原始 WMI 调用或刷写接口。当前验证包括固件表核对、模块编译、协议测试和模拟设备测试。真机加载、读写及跨重启行为仍需逐项验证。其他 BIOS 不宜直接放宽匹配条件。
+
+若只用 PL1/PL2 和 NVIDIA 频偏，可以跳过此包。需要扩展时，确保当前内核有匹配的头文件，并检查 APT 的安装计划。
+
+```bash
+sudo apt install "linux-headers-$(uname -r)" ./legion-83dg-dkms_0.5.0_amd64.deb
+dkms status
+modinfo -F signer legion_83dg
+mokutil --sb-state
+mokutil --test-key /var/lib/shim-signed/mok/MOK.der
+```
+
+Ubuntu DKMS 可使用本机已有的模块签名密钥。启用 [UEFI Secure Boot](https://documentation.ubuntu.com/security/security-features/platform-protections/secure-boot/) 时，内核需要信任相应签名。只有在核对了 DKMS 实际使用的证书、尚未登记且没有待处理的同一请求时，才需提交登记。登记会信任这把密钥签署的其他模块，请妥善保护私钥。
+
+```bash
+openssl x509 -inform DER -in /var/lib/shim-signed/mok/MOK.der -noout -subject -fingerprint -sha256
+sudo mokutil --list-new
+# 仅在确需登记该证书时执行下一行
+sudo mokutil --import /var/lib/shim-signed/mok/MOK.der
+```
+
+在本机设置一次性密码。保存工作并自行重启，在 MokManager 选择 **Enroll MOK**，核对证书后按屏幕提示继续、确认、输入一次性密码并重启。无需关闭 Secure Boot。进入 Ubuntu 后，检查“关于 → 固件扩展”或运行以下命令。
+
+```bash
+mokutil --test-key /var/lib/shim-signed/mok/MOK.der
+legion-toolkit --status
+```
+
+`firmwareBridge` 为 `Ready` 表示固件接口已就绪，`sensors.fans.cpu` 与 `sensors.fans.gpu` 分别给出两路 RPM，取不到时为 `null`。`EnrollmentPending` 表示系统存在待登记请求，仍须核对是否为本机所用证书。`Installed` 表示能找到驱动包，但模块未加载。确认登记成功、内核版本匹配后，可用 `sudo modprobe legion_83dg` 加载。`Unbound` 表示已加载但没有匹配的接口，请检查机型、BIOS 和内核日志。`Missing` 表示未检测到扩展。
 
 ## 日常使用
 
 | 页面 | 行为与限制 |
 | --- | --- |
-| 主页 | CPU、NVIDIA、内存、硬盘、电池和单路风扇实时读数。缺失指标显示为横线。通过系统电源服务切换安静、均衡、野兽三档。野兽模式需要接电，请使用功率合适的适配器 |
+| 主页 | CPU、NVIDIA、内存、硬盘、电池和风扇实时读数。扩展可用时按 CPU / GPU 排列两路风扇，缺少双路读数时显示 ACPI 单路。通过系统电源服务切换安静、均衡、野兽三档。野兽模式需要接电，请使用功率合适的适配器 |
 | 电池 | 常规、养护、快充三选一，根据电池实际公布的选项展示。固件管理养护阈值。容量保持率由满充容量除以设计容量估算 |
 | 显示与设备 | 用 Mutter 的临时配置切换 60 / 165 Hz，保留内屏分辨率、VRR 类型、外屏布局和分数缩放。镜像模式下停用切换。键盘背光支持关、低、高三档 |
 | 自动化 | 可分别启用拔电降至 60 Hz、安静模式、关闭键盘背光。接电时仅恢复仍处于应用设定值的选项。所有规则默认关闭，首次启动只读取状态 |
-| 自定义 | 支持时，可在接电状态进入固件的自定义模式，并一键返回均衡。编辑 CPU 持续功耗限制 PL1 和短时功耗限制 PL2，管理本地预设，试用、备份和恢复参数 |
+| 自定义 | 查看 CPU 和独显功耗、温度与风扇转速，分项试用、保留和恢复参数。可从自定义模式返回均衡 |
 | 设置 | 深浅色主题、登录时启动、关窗留在托盘、性能模式提示。支持预览浮窗、选择九个位置和 0.5、1、2.5 秒三种时长 |
 | 关于 | 查看机型、BIOS、内屏及授权服务的安装状态 |
 
-自动化响应应用运行期间检测到的电源变化，重启或退出会丢弃临时恢复记录。完全退出请用托盘菜单或设置页的“退出应用”。未安装 deb 时，开发版仍能监控设备、使用已有的桌面接口，六项需特权的操作依赖已安装的系统服务。
+自动化响应应用运行期间检测到的电源变化，重启或退出会丢弃临时恢复记录。完全退出请用托盘菜单或设置页的“退出应用”。未安装 deb 时，开发版仍能监控设备、使用已有的桌面接口，受保护的操作依赖已安装的系统服务。
 
 ### 后台和 Fn + Q
 
@@ -37,7 +89,7 @@ legion-toolkit
 
 ### 自定义页实时监控
 
-打开自定义页可查看 CPU 封装平均功耗、封装温度、平均频率、使用率和单路风扇转速。每 2 秒采样一次，小图展示最近一分钟内的趋势。确认试用的倒计时窗口也会更新关键读数。切到其他页面、最小化或隐藏窗口时会停止这组采样并清空曲线。
+自定义页根据当前选项卡显示 CPU、GPU 或风扇指标。ACPI 单路转速不会被复制成两路。每 2 秒采样一次，小图展示最近一分钟内的趋势。确认试用的倒计时窗口也会更新关键读数。切到其他页面、最小化或隐藏窗口时会停止这组采样并清空曲线。
 
 只读服务从 [Linux powercap](https://docs.kernel.org/power/powercap/powercap.html) 的 Intel RAPL package-0 取得能量差，以实际采样间隔换算成瓦数。该值反映 CPU 封装在这段时间内的平均功耗，不代表整机功耗。应用仅能从本机活动会话请求限频、取整后的瓦数，原始计数器的系统权限不变。初次采样、读数缺失或间隔过长时显示横线。
 
@@ -63,7 +115,7 @@ legion-toolkit
 
 若中途断电、切档、服务崩溃或设备拒绝回写，可能无法立即恢复。授权服务在 `/var/lib/legion-toolkit/cpu-limits.json` 保留中断记录并阻止新调整。重新接电，启用自定义模式，在“备份与恢复”中检查“中断前”的数值，点击“恢复”并验证。只有回读成功后才会清除记录。关闭应用、切回其他档位、卸载都不能替代参数恢复。若硬件或固件更新导致可用范围改变，旧值可能无法恢复。备份保存在本机，仅授权服务可以改写。
 
-未开放显卡功耗、温度限制、风扇曲线、超频、物理显卡切换、全局按键宏或游戏内叠加层。风扇由固件控制，单路转速不区分 CPU 和 GPU 风扇。
+本地预设仅保存 PL1 和 PL2。物理显卡切换、全局按键宏和游戏内叠加层不在本版范围内。
 
 ## 从源码开发
 
@@ -73,9 +125,10 @@ legion-toolkit
 dotnet run --project Ubuntu/App -- --status
 dotnet run --project Ubuntu/App
 bash Ubuntu/Packaging/build-deb.sh
+bash Ubuntu/Packaging/build-dkms.sh
 ```
 
-生成的包位于 `outputs/legion-toolkit_0.4.0_amd64.deb`。编译与打包均使用普通用户，不会安装服务。
+生成的主程序包和可选 DKMS 源码包均位于 `outputs/`。编译与打包使用普通用户，不会安装服务。内核构建检查需要 GCC、Make、kmod 以及匹配的内核头文件。
 
 ## 验证
 
@@ -86,10 +139,16 @@ dotnet run --project Ubuntu/Tests
 python3 -IB Ubuntu/Tests/test_platform.py
 python3 -IB Ubuntu/Tests/test_cpu.py
 python3 -IB Ubuntu/Tests/test_energy.py
+python3 -IB Ubuntu/Tests/test_tuning.py
+python3 -IB Ubuntu/Tests/test_nvml.py
+python3 -IB Ubuntu/Tests/test-driver.py
 python3 -IB Ubuntu/Tests/test-service.py
 dotnet build Ubuntu/App
 bash Ubuntu/Tests/test-ui.sh "$PWD/Ubuntu/App/bin/Debug/net10.0/legion-toolkit"
-bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.4.0_amd64.deb
+bash Ubuntu/Tests/test-tuning-ui.sh
+bash Ubuntu/Tests/test-driver-build.sh
+bash Ubuntu/Tests/test-dkms-package.sh outputs/legion-83dg-dkms_0.5.0_amd64.deb
+bash Ubuntu/Tests/test-package.sh outputs/legion-toolkit_0.5.0_amd64.deb
 ```
 
 登录本机 GNOME 后，可以对已安装的程序做只读验证。
@@ -106,6 +165,6 @@ GNOME 重新配置显示器时可能将亮度取整到相邻档位。程序手�
 
 ## 卸载与配置
 
-先在设置中关闭登录时启动，然后完全退出。运行 `sudo apt remove legion-toolkit` 卸载。应用偏好保存在 `~/.config/legion-toolkit/settings.json`，可选的自启动项为 `~/.config/autostart/legion-toolkit.desktop`。卸载保留用户配置、系统功耗备份和固件已接受的设置。
+先按需还原各项调节，确认没有中断记录。在设置中关闭登录时启动，然后完全退出。运行 `sudo apt remove legion-toolkit` 卸载主程序。另装的扩展可用 `sudo apt remove legion-83dg-dkms` 卸载，已加载的模块可能保留到下次重启。不要因卸载单个模块而删除其他模块共用的签名密钥。应用偏好保存在 `~/.config/legion-toolkit/settings.json`，可选的自启动项为 `~/.config/autostart/legion-toolkit.desktop`。卸载保留用户配置、系统功耗备份和固件已接受的设置。
 
-遵循仓库 [GPLv3](../LICENSE)。依赖说明见 [Ubuntu 版声明](NOTICES.md)。
+主程序遵循仓库 [GPLv3](../LICENSE)。单独提供的内核模块遵循 GPL-2.0-or-later。依赖说明见 [Ubuntu 版声明](NOTICES.md)。

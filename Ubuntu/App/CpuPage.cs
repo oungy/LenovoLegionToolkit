@@ -13,6 +13,7 @@ public sealed partial class MainWindow
     private CpuPair? _draft;
     private string? _selected;
     private Dictionary<string, CpuBackup>? _backups;
+    private string? _interrupted;
     private string? _backupError;
     private bool CanTune => _hardware.Model == "83DG" && _state.SupportsCustom &&
         _state is { Power: "custom", Ac: true } && CpuPair.Current(_tuning)?.Fits(_tuning) == true;
@@ -55,12 +56,13 @@ public sealed partial class MainWindow
     {
         try
         {
-            _backups = await CpuClient.Records();
+            (_backups, _interrupted) = await CpuClient.Records();
             _backupError = null;
         }
         catch (Exception e)
         {
             _backups = null;
+            _interrupted = null;
             _backupError = string.IsNullOrEmpty(e.Message) ? "请检查系统授权服务" : e.Message;
         }
     }
@@ -78,7 +80,7 @@ public sealed partial class MainWindow
         var page = Stack(10);
         var top = GridOf("*,Auto");
         var title = Text("自定义模式", 24, true);
-        Place(top, title);
+        Place(top, Line(title, TuneTabs()));
         var mode = ActionButton("", () => Request(Feature.Power, _state.Power == "custom" ? "balanced" : "custom"));
         var modeLabel = Live(() => Mapping.Label(_state.Power ?? "—"), 14, true);
         var controls = Line(IconFor("power", 22, ColorBrush(Dark ? "#B69BFF" : "#6334E3")), modeLabel, mode);
@@ -92,6 +94,12 @@ public sealed partial class MainWindow
                 (active || _state.Ac == true) && _state.Power != null;
         });
         page.Children.Add(top);
+        if (_section != "cpu")
+        {
+            page.Children.Add(MonitorStrip());
+            AdvancedPage(page);
+            return page;
+        }
         page.Children.Add(PresetRow());
         page.Children.Add(MonitorStrip());
         var heading = GridOf("*,Auto");
@@ -128,15 +136,16 @@ public sealed partial class MainWindow
             var valid = _draft?.Fits(_tuning) == true;
             load.IsEnabled = current != null;
             save.IsEnabled = valid;
-            apply.IsEnabled = valid && CanTune && current != _draft && _backups != null && !Pending;
+            apply.IsEnabled = valid && CanTune && current != _draft && _backups != null && !Pending && _interrupted == null;
             hint.Text = Pending ? "上次调整未完成。请接电、启用自定义模式，再恢复中断前的参数。" :
+                _interrupted != null ? RecoveryHint(_interrupted) :
                 !_state.SupportsCustom ? "驱动未提供自定义模式。" :
                 _draft?.Pl1 > _draft?.Pl2 ? "持续功耗限制 PL1 不能高于短时功耗限制 PL2。" :
                 !valid ? "请检查设备可用性、功耗范围及步进。" :
                 _backupError != null ? "无法读取功耗备份，已暂停应用。请检查授权服务后刷新。" :
                 !CanTune ? "请接电并启用自定义模式。现在可以编辑、保存预设。" :
                 current == _draft ? "草稿与当前硬件读数一致。" : $"待应用　{current}  →  {_draft}";
-            hint.Foreground = !valid || Pending || _backupError != null
+            hint.Foreground = !valid || Pending || _interrupted != null || _backupError != null
                 ? ColorBrush(Dark ? "#FFCB87" : "#974800") : Muted;
         });
         return page;
@@ -222,6 +231,9 @@ public sealed partial class MainWindow
             Refresh();
         }
         slider.ValueChanged += (_, e) => Set((int)Math.Round(e.NewValue));
+        var entry = DraftNumber(name, watts, Value,
+            () => $"{Limit()?.Minimum} – {Limit()?.Maximum} W，步进 {Limit()?.Increment} W",
+            n => CpuPair.Valid(n, Limit()), n => Set(n));
         var less = IconButton("minus", "降低一个步进", () => Set(Value() - Limit()?.Increment));
         var more = IconButton("plus", "增加一个步进", () => Set(Value() + Limit()?.Increment));
         var reset = IconButton("reset", "载入此项的固件默认值", () => Set(Limit()?.Default));
@@ -234,7 +246,7 @@ public sealed partial class MainWindow
             var value = Value();
             watts.Text = Num(value, " W");
             var usable = lim is { Minimum: > 0, Maximum: <= 1000, Increment: > 0 } && lim.Minimum < lim.Maximum && value.HasValue;
-            slider.IsEnabled = usable;
+            slider.IsEnabled = entry.IsEnabled = usable;
             less.IsEnabled = usable && value - lim?.Increment >= lim?.Minimum;
             more.IsEnabled = usable && value + lim?.Increment <= lim?.Maximum;
             reset.IsEnabled = usable && lim?.Default is int d && d != value && CpuPair.Valid(d, lim);
@@ -244,7 +256,7 @@ public sealed partial class MainWindow
             slider.TickFrequency = slider.SmallChange = lim.Increment!.Value;
             slider.Value = value!.Value;
         });
-        return CpuRow("chip", name, label, Line(slider, less, watts, more, reset));
+        return CpuRow("chip", name, label, Line(slider, less, entry, more, reset));
     }
 
     private Border BackupRow()
@@ -276,7 +288,7 @@ public sealed partial class MainWindow
             }
             list.IsEnabled = _backups?.Count > 0;
             save.IsEnabled = CanTune && _backups != null && !Pending;
-            restore.IsEnabled = CanTune && list.SelectedItem is Option item &&
+            restore.IsEnabled = CanTune && _interrupted == null && list.SelectedItem is Option item &&
                 _backups?.TryGetValue(item.Code, out var backup) == true &&
                 (Pending || backup.Limits != CpuPair.Current(_tuning));
             info.Text = Pending ? "检测到未完成的调整，恢复后才能再次应用。" :

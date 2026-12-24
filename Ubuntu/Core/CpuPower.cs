@@ -106,24 +106,36 @@ public sealed record CpuChange(string Source, CpuPair Original, CpuPair Target)
     }
 }
 
+public sealed record AdjustmentRecords(Dictionary<string, CpuBackup> Cpu, string? Interrupted);
+
 public static class CpuClient
 {
     private static string[] Command(params string[] args) =>
         ["/usr/bin/python3", "-I", "-B", Path.Combine(AppContext.BaseDirectory, "cpu_client.py"), ..args];
 
-    public static async Task<Dictionary<string, CpuBackup>> Records() =>
-        JsonSerializer.Deserialize<Dictionary<string, CpuBackup>>(
-            await DesktopBus.Run(Command("list")), JsonSerializerOptions.Web) ?? [];
+    public static async Task<AdjustmentRecords> Records() =>
+        JsonSerializer.Deserialize<AdjustmentRecords>(await DesktopBus.Run(Command("records")),
+            JsonSerializerOptions.Web) ?? throw new InvalidOperationException("无法读取调节记录");
 
     public static Task Backup(CpuPair current) =>
         DesktopBus.Run(Command("backup", current.Pl1.ToString(), current.Pl2.ToString()));
 
     // The Python child owns one unique bus connection. EOF, a dead child or a
     // timeout all revoke the trial. Only an explicit Keep commits the change.
-    public static async Task<string> Apply(CpuChange change, Func<Task<bool>> confirm)
+    public static Task<string> Apply(CpuChange change, Func<Task<bool>> confirm) =>
+        Trial(Command(change.Source, change.Original.Pl1.ToString(), change.Original.Pl2.ToString(),
+            change.Target.Pl1.ToString(), change.Target.Pl2.ToString()), confirm);
+
+    public static async Task<TuneState> Tuning(string section) =>
+        JsonSerializer.Deserialize<TuneState>(await DesktopBus.Run(Command("tuning", section)),
+            JsonSerializerOptions.Web) ?? throw new InvalidOperationException("无法读取自定义参数");
+
+    public static Task<string> Apply(TuneChange change, Func<Task<bool>> confirm) =>
+        Trial(Command("tune", change.Source, change.Key, string.Join(',', change.Original),
+            string.Join(',', change.Target)), confirm);
+
+    private static async Task<string> Trial(string[] args, Func<Task<bool>> confirm)
     {
-        var args = Command(change.Source, change.Original.Pl1.ToString(), change.Original.Pl2.ToString(),
-            change.Target.Pl1.ToString(), change.Target.Pl2.ToString());
         var start = new ProcessStartInfo(args[0])
         {
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
@@ -152,8 +164,8 @@ public static class CpuClient
             return status switch
             {
                 "kept" => "已保留新参数，原值已自动备份",
-                "reverted" => "已恢复试用前的功耗限制",
-                "recovered" => "已恢复中断前的功耗限制",
+                "reverted" => "已恢复试用前的参数",
+                "recovered" => "已恢复中断前的参数",
                 _ => throw new InvalidOperationException("未收到确认，请检查备份与回读值")
             };
         }

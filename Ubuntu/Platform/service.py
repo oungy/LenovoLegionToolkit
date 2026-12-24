@@ -13,6 +13,7 @@ from gi.repository import GLib
 # the package directory, never the caller's working directory.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cpu_power import CpuPower
+from tuning import Tuning, SECTIONS, KEYS
 
 TRIAL_MS = 30_000
 BUS = 'org.legionlinux.Toolkit'
@@ -95,6 +96,7 @@ class PackagePower:
 class Switches(dbus.service.Object):
     def __init__(self, bus, loop, cpu=None):
         self.cpu = cpu or CpuPower(Path('/sys'), Path('/var/lib/legion-toolkit'))
+        self.tuning = Tuning(self.cpu)
         self.energy = PackagePower(self.cpu.root)
         self.owner = None
         self.bus = bus
@@ -127,7 +129,7 @@ class Switches(dbus.service.Object):
 
     def check_idle(self):
         if self.owner:
-            raise dbus.exceptions.DBusException('请先完成或取消功耗试用', name=BUS + '.Busy')
+            raise dbus.exceptions.DBusException('请先完成或取消参数试用', name=BUS + '.Busy')
 
     def change(self, sender, operation, value):
         self.check_idle()
@@ -160,15 +162,47 @@ class Switches(dbus.service.Object):
             raise dbus.exceptions.DBusException('未知的功耗来源', name=BUS + '.Failed')
         self.authorize(sender, 'cpu')
         try:
+            if source != 'pending' and self.tuning.records().get('pending'):
+                raise ValueError('请先恢复中断的显卡、风扇或高级参数')
             started = self.cpu.begin(str(source), (int(old1), int(old2)), (int(new1), int(new2)))
         except (ValueError, OSError) as error:
             raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+        return self.start_trial(self.cpu, sender, started)
+
+    @dbus.service.method(BUS, in_signature='s', out_signature='s', sender_keyword='sender')
+    def GetTuning(self, section, sender=None):
+        self.authorize(sender, 'monitor')
+        try:
+            return json.dumps(self.tuning.state(str(section)))
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+
+    @dbus.service.method(BUS, in_signature='ssaiai', out_signature='b', sender_keyword='sender')
+    def BeginTuneTrial(self, source, key, original, target, sender=None):
+        self.check_idle()
+        if key not in KEYS or source not in ('edit', 'previous', 'pending') or max(len(original), len(target)) > 10:
+            raise dbus.exceptions.DBusException('不支持该参数', name=BUS + '.Failed')
+        operation = 'cooling' if key in SECTIONS['fan'] else 'clock' if key in SECTIONS['clock'] else 'limits'
+        self.authorize(sender, operation)
+        try:
+            started = self.tuning.begin(str(source), str(key), list(map(int, original)), list(map(int, target)))
+        except (ValueError, OSError) as error:
+            raise dbus.exceptions.DBusException(str(error), name=BUS + '.Failed') from error
+        return self.start_trial(self.tuning, sender, started)
+
+    def start_trial(self, controller, sender, started):
         if started:
+            self.controller = controller
             self.owner = sender
-            self.deadline = time.monotonic() + TRIAL_MS / 1000
-            self.watchdog = GLib.timeout_add(TRIAL_MS, self.cancel_trial)
+            self.deadline = time.clock_gettime(time.CLOCK_BOOTTIME) + TRIAL_MS / 1000
+            self.watchdog = GLib.timeout_add(min(TRIAL_MS, 500), self.check_deadline)
             self.watch = self.bus.watch_name_owner(sender, self.owner_changed)
         return started
+
+    def check_deadline(self):
+        if time.clock_gettime(time.CLOCK_BOOTTIME) >= self.deadline:
+            return self.cancel_trial()
+        return True
 
     def owner_changed(self, owner):
         if self.owner and not owner:
@@ -179,7 +213,7 @@ class Switches(dbus.service.Object):
             try:
                 self.finish_trial(False)
             except (ValueError, OSError) as error:
-                print(f'CPU recovery pending: {error}', file=sys.stderr)
+                print(f'Hardware recovery pending: {error}', file=sys.stderr)
         return False
 
     def finish_trial(self, keep):
@@ -187,14 +221,21 @@ class Switches(dbus.service.Object):
         GLib.source_remove(self.watchdog)
         self.watch.cancel()
         self.expire()
-        self.cpu.finish(keep)
+        self.controller.finish(keep)
 
     @dbus.service.method(BUS, in_signature='b', out_signature='', sender_keyword='sender')
     def FinishCpuTrial(self, keep, sender=None):
-        if not self.owner or sender != self.owner:
-            raise dbus.exceptions.DBusException('功耗试用已结束或来自其他会话，请刷新', name=BUS + '.Denied')
+        self.complete(self.cpu, keep, sender)
+
+    @dbus.service.method(BUS, in_signature='b', out_signature='', sender_keyword='sender')
+    def FinishTuneTrial(self, keep, sender=None):
+        self.complete(self.tuning, keep, sender)
+
+    def complete(self, controller, keep, sender):
+        if not self.owner or sender != self.owner or controller is not self.controller:
+            raise dbus.exceptions.DBusException('参数试用已结束或来自其他会话，请刷新', name=BUS + '.Denied')
         try:
-            late = keep and time.monotonic() >= self.deadline
+            late = keep and time.clock_gettime(time.CLOCK_BOOTTIME) >= self.deadline
             self.finish_trial(bool(keep) and not late)
             if late:
                 raise ValueError('确认超时，已恢复原值')
