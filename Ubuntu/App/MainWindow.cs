@@ -213,7 +213,7 @@ public sealed partial class MainWindow : Window
         var changed = _state.Power != next.Power || _state.Ac != next.Ac;
         _state = next;
         if (!changed) return;
-        InvalidateTuning();
+        InvalidateTuning(deviceChanged: true);
         // Each row captures a snapshot, including its range and readback.
         // Rebuild even when hidden so bringing the window back cannot show stale data.
         if (_built && _page == 5 && _section != "cpu") Build();

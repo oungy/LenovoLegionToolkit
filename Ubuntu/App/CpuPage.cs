@@ -92,6 +92,7 @@ public sealed partial class MainWindow
             mode.Content = active ? "回到均衡模式" : "启用自定义模式";
             mode.IsEnabled = _hardware.Model == "83DG" && _state.SupportsCustom &&
                 (active || _state.Ac == true) && _state.Power != null;
+            mode.Classes.Set("accent", !active && mode.IsEnabled);
         });
         page.Children.Add(top);
         if (_section != "cpu")
@@ -143,7 +144,8 @@ public sealed partial class MainWindow
                 _draft?.Pl1 > _draft?.Pl2 ? "持续功耗限制 PL1 不能高于短时功耗限制 PL2。" :
                 !valid ? "请检查设备可用性、功耗范围及步进。" :
                 _backupError != null ? "无法读取功耗备份，已暂停应用。请检查授权服务后刷新。" :
-                !CanTune ? "请接电并启用自定义模式。现在可以编辑、保存预设。" :
+                _state.Ac != true ? "请连接电源，再启用自定义模式。现在可以编辑、保存预设。" :
+                !CanTune ? "请点右上角“启用自定义模式”。现在可以编辑、保存预设。" :
                 current == _draft ? "草稿与当前硬件读数一致。" : $"待应用　{current}  →  {_draft}";
             hint.Foreground = !valid || Pending || _interrupted != null || _backupError != null
                 ? ColorBrush(Dark ? "#FFCB87" : "#974800") : Muted;

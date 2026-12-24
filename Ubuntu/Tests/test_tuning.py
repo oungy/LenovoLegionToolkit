@@ -35,11 +35,14 @@ class VirtualHardware:
         self.folder = root / BRIDGE
         self.writes = []
         self.offset = [0]
+        self.memory_offset = [0]
         self.ignore = False
 
     def read(self, key):
         if key == 'core_offset':
             return dict(current=self.offset, choices=list(range(-100, 201)), default=[0])
+        if key == 'memory_offset':
+            return dict(current=self.memory_offset, choices=list(range(-1000, 1001)), default=[0])
         return self.real.read(key)
 
     def write(self, key, values):
@@ -48,6 +51,8 @@ class VirtualHardware:
             return
         if key == 'core_offset':
             self.offset = values
+        elif key == 'memory_offset':
+            self.memory_offset = values
         else:
             path = self.folder / key
             tail = path.read_text().split()[len(values):]

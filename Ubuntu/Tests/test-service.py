@@ -42,9 +42,12 @@ def server(kind, log):
         instance = Policy(dbus.service.BusName(AUTH, bus=bus), A_PATH)
         instance.deny = Path(log).with_name('deny')
     else:
+        original_write = service.write_value
         def record(root, name, value):
             with open(log, 'a') as stream:
                 print(name, value, file=stream)
+            if kind == 'ui-helper' and name == 'custom':
+                original_write(Path(log).parent / 'sys', name, value)
         service.write_value = record
         root = Path(log).parent
         service.TRIAL_MS = 900 if kind != 'ui-helper' else 15000

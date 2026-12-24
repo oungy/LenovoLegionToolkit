@@ -2,14 +2,15 @@
 # Build only the optional WMI source package. Signing is done by the host's DKMS.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-version=$(awk '$1=="Version:" {print $2}' Ubuntu/Packaging/control)
+# A desktop-only release does not require rebuilding or signing the module.
+version=$(awk -F'"' '/^PACKAGE_VERSION=/ {print $2}' Ubuntu/Driver/dkms.conf)
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 src="$stage/usr/src/legion-83dg-$version"
 doc="$stage/usr/share/doc/legion-83dg-dkms"
 mkdir -p "$stage/DEBIAN" "$doc" "$src" outputs
-install -m644 Ubuntu/Driver/{Makefile,legion_83dg.c,protocol.h} "$src"
-sed "s/@VERSION@/$version/" Ubuntu/Driver/dkms.conf > "$src/dkms.conf"
+install -m644 Ubuntu/Driver/{Makefile,legion_83dg.c,protocol.h,dkms.conf} "$src"
 cat > "$doc/copyright" <<'LICENSE'
 Legion Toolkit for Ubuntu contributors
 The optional kernel module is licensed under the GNU General Public License,

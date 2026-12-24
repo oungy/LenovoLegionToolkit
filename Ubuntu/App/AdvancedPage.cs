@@ -13,7 +13,10 @@ public sealed partial class MainWindow
     private bool _reading;
     private TuneState? _controls;
     private string? _readError;
+    // An edit belongs to a setting, not to a particular rendering of a tab.
+    // Only the first firmware read per section needs an explicit user action.
     private readonly Dictionary<string, int[]> _edits = [];
+    private readonly HashSet<string> _loadedFirmware = [];
 
     private sealed record Field(string Key, string Title, string Unit, string Help,
         int Default, int[] Preview);
@@ -60,13 +63,30 @@ public sealed partial class MainWindow
         return bar;
     }
 
-    private void InvalidateTuning()
+    private void InvalidateTuning(bool deviceChanged = false)
     {
         ++_readGeneration;
         _controls = null;
         _reading = false;
         _readError = null;
-        _edits.Clear();
+        if (deviceChanged) _loadedFirmware.Clear();
+    }
+
+    private void EditSetting(string key, int[] values)
+    {
+        if (_controls?.Items.GetValueOrDefault(key)?.Current.SequenceEqual(values) == true)
+            _edits.Remove(key);
+        else
+            _edits[key] = values;
+        Refresh();
+    }
+
+    private TextBlock DraftLabel(string key)
+    {
+        var label = Text("待应用", 13, true);
+        label.Foreground = Accent;
+        _bindings.Add(() => label.IsVisible = _edits.ContainsKey(key));
+        return label;
     }
 
     private void SelectSection(string section, bool rebuild = true)
@@ -81,25 +101,31 @@ public sealed partial class MainWindow
         _ = SampleCpu();
     }
 
-    private async Task ReadSection(bool load, string? attempted = null)
+    private async Task ReadSection(bool load)
     {
         if (_section == "cpu" || _page != 5 || Quitting) return;
         var request = ++_readGeneration;
+        var section = _section == "clock" || load ||
+            (Ready && _hardware.HasBridge && _loadedFirmware.Contains(_section)) ? _section : "status";
         _reading = true;
         Refresh();
-        var section = load || _section == "clock" ? _section : "status";
         try
         {
             var result = await CpuClient.Tuning(section);
             if (_readGeneration != request) return;
-            // Keep other drafts after a single trial only if their baseline
-            // and available steps still match the refreshed readback.
-            foreach (var key in _edits.Keys.ToArray())
-                if (attempted == null || key == attempted ||
-                    _controls?.Items.GetValueOrDefault(key) is not { } before ||
-                    !result.Items.TryGetValue(key, out var after) ||
-                    !before.Current.SequenceEqual(after.Current) || !before.Choices.SequenceEqual(after.Choices))
+            if (section is not ("status" or "clock") && result.Items.Count > 0)
+                _loadedFirmware.Add(section);
+            foreach (var (key, item) in result.Items)
+            {
+                if (!_edits.TryGetValue(key, out var draft)) continue;
+                if (draft.SequenceEqual(item.Current))
                     _edits.Remove(key);
+                else if (key == "fan_curve" ? !Cooling.Valid(draft) : !item.Choices.Contains(draft[0]))
+                {
+                    _edits.Remove(key);
+                    Notice($"“{NameOf(key)}”草稿超出设备当前范围，已取消该项草稿。", true);
+                }
+            }
             _controls = result;
             _readError = null;
         }
@@ -108,7 +134,6 @@ public sealed partial class MainWindow
             if (_readGeneration != request) return;
             _controls = null;
             _readError = ex.Message;
-            _edits.Clear();
         }
         finally
         {
@@ -159,11 +184,12 @@ public sealed partial class MainWindow
             return "仅供预览 · " + ExtensionStatus();
         if (_section == "clock" && _controls?.Items.Count == 0)
             return "当前无法读取 NVIDIA 频偏。请确认驱动支持且独显处于活动状态。";
-        if (!Ready) return "请接电并启用自定义模式。当前不能应用参数。";
+        if (_state.Ac != true) return "请连接电源，再启用自定义模式。当前只能编辑草稿。";
+        if (!Ready) return $"当前为{Mapping.Label(_state.Power ?? "未知档位")}。请点右上角“启用自定义模式”。切页会保留草稿。";
+        if (_controls?.Errors.Count > 0) return "部分参数无法回读，相关操作已停用。请检查驱动后重试。";
         if (_controls?.Items.Count is null or 0) return "点击“读取固件”载入当前值。固件首次读取时可能初始化空参数。";
-        if (_controls.Errors.Count > 0) return "部分参数无法回读，相关操作已停用。";
-        return _section == "fan" ? "拖动只编辑曲线。开始试用后，30 秒内可保留或恢复。"
-            : "拖动或点击数值编辑草稿。每次仅试用所选项，30 秒内可保留或恢复。";
+        return _section == "fan" ? "拖动可编辑曲线。点击“应用”并开始试用后，请在 30 秒内保留或恢复。"
+            : "切页会保留草稿。每行单独应用，开始试用后请在 30 秒内选择“保留更改”。";
     }
 
     private static string NameOf(string key) => key switch
@@ -180,19 +206,39 @@ public sealed partial class MainWindow
         help.Margin = new Thickness(0, 0, 12, 0);
         Place(heading, help);
         var read = ActionButton(_section == "clock" ? "读取频偏" : "读取固件", () => _ = ReadSection(true));
-        Place(heading, read, 1);
+        var actions = Line();
+        if (Fields.TryGetValue(_section, out var fields))
+        {
+            var discard = ActionButton("放弃本页草稿", () =>
+            {
+                foreach (var field in fields) _edits.Remove(field.Key);
+                Refresh();
+            });
+            _bindings.Add(() => discard.IsEnabled = fields.Any(f => _edits.ContainsKey(f.Key)));
+            actions.Children.Add(discard);
+        }
+        actions.Children.Add(read);
+        Place(heading, actions, 1);
         page.Children.Add(heading);
         _bindings.Add(() =>
         {
             help.Text = Guidance();
             ToolTip.SetTip(help, _readError ?? _backupError ?? _controls?.Errors.Values.FirstOrDefault());
             read.IsEnabled = !_reading && (_section == "clock" || Ready && _hardware.HasBridge);
-            help.Foreground = _readError != null || _controls?.Pending.Count > 0
+            read.Classes.Set("accent", read.IsEnabled && _controls?.Items.Count == 0);
+            help.Foreground = _readError != null || _backupError != null ||
+                _controls?.Errors.Count > 0 || _controls?.Pending.Count > 0
                 ? ColorBrush(Dark ? "#FFCB87" : "#974800") : Muted;
         });
         if (_section != "clock" && (_hardware.Model != "83DG" || _hardware.Bios != "NMCN28WW"))
         {
             page.Children.Add(Box(Detail("当前 BIOS 尚未验证此组控制项，已停用固件调节。")));
+            return;
+        }
+        if (_controls == null && _readError == null && _loadedFirmware.Contains(_section))
+        {
+            // Do not flash example values while refreshing an already loaded tab.
+            page.Children.Add(Box(Detail("正在核对固件当前值和本页草稿…")));
             return;
         }
         if (_section == "fan")
@@ -223,14 +269,13 @@ public sealed partial class MainWindow
         void Set(int index)
         {
             if (_sync || index < 0 || index >= choices.Length) return;
-            _edits[key] = [choices[index]];
-            Refresh();
+            EditSetting(key, [choices[index]]);
         }
 
         var grid = GridOf("*,Auto");
         var labels = Stack(4);
         labels.VerticalAlignment = VerticalAlignment.Center;
-        labels.Children.Add(Text(field.Title, 15, true));
+        labels.Children.Add(Line(Text(field.Title, 15, true), DraftLabel(key)));
         string Show(int n) => $"{n} {field.Unit}";
         var range = !available ? "不可用" : choices.Length <= 7
             ? string.Join(" / ", choices) + " " + field.Unit : $"{choices[0]} – {Show(choices[^1])}";
@@ -260,7 +305,9 @@ public sealed partial class MainWindow
         var more = IconButton("plus", "增加一个步进", () => Set(Index() + 1));
         var reset = IconButton("reset", $"载入默认值 {Show(fallback)}", () => Set(Array.IndexOf(choices, fallback)));
         var previous = RestoreButton(key);
-        var apply = ActionButton("试用", () => _ = ChangeTune("edit", key, [Value()]), true);
+        var apply = ActionButton("应用", () => _ = ChangeTune("edit", key, [Value()]), true);
+        Avalonia.Automation.AutomationProperties.SetName(apply, "应用" + field.Title);
+        ToolTip.SetTip(apply, "只应用这一项，确认后试用 30 秒");
         Place(grid, Line(slider, less, entry, more, reset, previous, apply), 1);
         grid.MinHeight = 52;
         _bindings.Add(() =>
@@ -319,17 +366,21 @@ public sealed partial class MainWindow
             ? "将直接恢复中断前的记录。回读成功后清除中断标记。"
             : risk + "请保持接电及自定义模式。30 秒内未确认将尝试恢复。"),
             recovery ? "确认恢复" : "开始试用")) return;
+        var completed = false;
         await CpuOperation(async () =>
         {
             if (_controls == null || generation != _readGeneration)
                 throw new InvalidOperationException("参数已过期，请重新读取");
             change.Validate(_hardware.Read(), _controls);
-            return await CpuClient.Apply(change, async () => !Quitting && Shown &&
+            var result = await CpuClient.Apply(change, async () => !Quitting && Shown &&
                 await Prompt("保留更改？", compare + "\n\n驱动已回读新值。关闭窗口或倒计时结束会尝试恢复。",
                     "保留更改", trial: true));
+            completed = true;
+            return result;
         });
+        if (completed) _edits.Remove(key);
         if (generation != _readGeneration) return;
-        if (Shown) await ReadSection(true, key);
+        if (Shown) await ReadSection(true);
         else
         {
             InvalidateTuning();

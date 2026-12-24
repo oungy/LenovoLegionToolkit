@@ -23,11 +23,12 @@ from test_tuning import fixture, bridge_fixture
 root=Path(sys.argv[1])
 fixture(root)
 bridge_fixture(root)
+(root / "class/platform-profile/platform-profile-0/profile").write_text("balanced")
 PY
 python3 -IB Ubuntu/Tests/test-service.py mock-policy "$tmp/writes" &
 policy=$!
 python3 -IB Ubuntu/Tests/test-service.py ui-helper "$tmp/writes" &
 service=$!
 trap 'kill "$policy" "$service" 2>/dev/null || true; rm -rf "$tmp"' EXIT
-timeout 40 Ubuntu/Tests/Ui/bin/Debug/net10.0/Ui "$tmp"
-test ! -s "$tmp/writes"
+timeout 55 Ubuntu/Tests/Ui/bin/Debug/net10.0/Ui "$tmp"
+test "$(cat "$tmp/writes")" = 'custom 1'

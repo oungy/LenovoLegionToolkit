@@ -10,7 +10,7 @@ public sealed partial class MainWindow
     private void FanPage(StackPanel page)
     {
         var full = _controls?.Items.GetValueOrDefault("fan_full")?.Current[0];
-        var speed = ActionButton(full == 1 ? "退出全速" : "试用全速", () =>
+        var speed = ActionButton(full == 1 ? "退出全速" : "开启全速", () =>
             _ = ChangeTune("edit", "fan_full", [full == 1 ? 0 : 1]));
         _bindings.Add(() => speed.IsEnabled = CanChange("fan_full"));
         page.Children.Add(CpuRow("power", "双风扇全速", Detail(full switch
@@ -26,10 +26,12 @@ public sealed partial class MainWindow
         int[] Levels() => _edits.GetValueOrDefault(curve) ?? current ?? reference;
         var container = Stack(8);
         var heading = GridOf("*,Auto");
-        Place(heading, Text("联动曲线  ·  " + (current == null ? "参考预览" : "自定义模式"), 17, true));
-        var reset = ActionButton("参考曲线", () => { _edits[curve] = reference; Refresh(); });
+        Place(heading, Line(Text("联动曲线  ·  " + (current == null ? "参考预览" : "自定义模式"), 17, true),
+            DraftLabel(curve)));
+        var reset = ActionButton("参考曲线", () => EditSetting(curve, reference));
         var discard = ActionButton("放弃草稿", () => { _edits.Remove(curve); Refresh(); });
-        var apply = ActionButton("试用", () => _ = ChangeTune("edit", curve, Levels()), true);
+        var apply = ActionButton("应用", () => _ = ChangeTune("edit", curve, Levels()), true);
+        Avalonia.Automation.AutomationProperties.SetName(apply, "应用双风扇曲线");
         Place(heading, Line(discard, reset, RestoreButton(curve), apply), 1);
         container.Children.Add(heading);
         var grid = GridOf("106,*,*,*,*,*,*,*,*,*,*", "28,145,26,25,25");
@@ -49,8 +51,7 @@ public sealed partial class MainWindow
             slider.ValueChanged += (_, e) =>
             {
                 if (_sync) return;
-                _edits[curve] = Cooling.Adjust(Levels(), index, (int)Math.Round(e.NewValue));
-                Refresh();
+                EditSetting(curve, Cooling.Adjust(Levels(), index, (int)Math.Round(e.NewValue)));
             };
             var rpm = Center("—", true);
             var level = Center("—", true);
